@@ -255,14 +255,14 @@ fun ScanScreen(
             error = "Mindestens ein Foto muss zum Auslesen markiert sein"
             return
         }
-        busy = if (useAi) "Claude liest das Rezept …" else "Text wird erkannt …"
+        busy = if (useAi) "KI liest das Rezept …" else "Text wird erkannt …"
         error = null
         val cover = photos.getOrNull(coverIndex)?.uri
         scope.launch {
             val result = runCatching {
                 if (useAi) {
                     val categories = container.repository.getCategories().map { it.name }
-                    container.claude.recipeFromImages(textPhotos, categories)
+                    container.ai.recipeFromImages(textPhotos, categories)
                 } else {
                     container.ocr.scan(textPhotos)
                 }
@@ -415,7 +415,7 @@ fun ScanScreen(
                         }
                     } else {
                         TextButton(onClick = onSettings) {
-                            Text("KI-Erkennung einrichten (Claude-API-Schlüssel) …")
+                            Text("KI-Erkennung einrichten (API-Schlüssel) …")
                         }
                     }
                     Text(

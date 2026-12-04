@@ -147,26 +147,62 @@ class ImageStore(private val context: Context, private val http: OkHttpClient) {
 
 private val Context.settingsStore by preferencesDataStore(name = "settings")
 
-class Settings(private val context: Context) {
-    private val keyApi = stringPreferencesKey("claude_api_key")
-    private val keyModel = stringPreferencesKey("claude_model")
-
-    val apiKey: Flow<String> = context.settingsStore.data.map { it[keyApi].orEmpty() }
-    val model: Flow<String> = context.settingsStore.data.map { it[keyModel] ?: DEFAULT_MODEL }
-
-    suspend fun apiKeyNow() = apiKey.first()
-    suspend fun modelNow() = model.first().ifBlank { DEFAULT_MODEL }
-
-    suspend fun setApiKey(value: String) {
-        context.settingsStore.edit { it[keyApi] = value.trim() }
-    }
-
-    suspend fun setModel(value: String) {
-        context.settingsStore.edit { it[keyModel] = value.trim() }
-    }
+/** Anbieter für die KI-Erkennung. */
+enum class AiProvider(
+    val id: String,
+    val label: String,
+    val defaultBaseUrl: String,
+    val defaultModel: String,
+    val keyHint: String,
+) {
+    ANTHROPIC("anthropic", "Anthropic (Claude)", "https://api.anthropic.com/v1", "claude-sonnet-5-5", "console.anthropic.com"),
+    OPENROUTER("openrouter", "OpenRouter", "https://openrouter.ai/api/v1", "anthropic/claude-sonnet-5.5", "openrouter.ai/keys"),
+    OPENAI_COMPATIBLE("openai", "OpenAI-kompatibel (eigene URL)", "https://api.openai.com/v1", "", "z. B. OpenAI, Mistral, Groq, Ollama"),
+    ;
 
     companion object {
-        const val DEFAULT_MODEL = "claude-sonnet-5-5"
+        fun fromId(id: String?) = entries.firstOrNull { it.id == id } ?: ANTHROPIC
+    }
+}
+
+data class AiConfig(
+    val provider: AiProvider,
+    val apiKey: String,
+    val model: String,
+    val baseUrl: String,
+) {
+    val effectiveModel get() = model.ifBlank { provider.defaultModel }
+    val effectiveBaseUrl get() = baseUrl.ifBlank { provider.defaultBaseUrl }.trimEnd('/')
+}
+
+class Settings(private val context: Context) {
+    // Schlüsselnamen von früher beibehalten, damit gespeicherte Werte erhalten bleiben
+    private val keyApi = stringPreferencesKey("claude_api_key")
+    private val keyModel = stringPreferencesKey("claude_model")
+    private val keyProvider = stringPreferencesKey("ai_provider")
+    private val keyBaseUrl = stringPreferencesKey("ai_base_url")
+
+    val apiKey: Flow<String> = context.settingsStore.data.map { it[keyApi].orEmpty() }
+
+    val ai: Flow<AiConfig> = context.settingsStore.data.map {
+        val provider = AiProvider.fromId(it[keyProvider])
+        AiConfig(
+            provider = provider,
+            apiKey = it[keyApi].orEmpty(),
+            model = it[keyModel] ?: provider.defaultModel,
+            baseUrl = it[keyBaseUrl].orEmpty(),
+        )
+    }
+
+    suspend fun aiNow() = ai.first()
+
+    suspend fun setAi(config: AiConfig) {
+        context.settingsStore.edit {
+            it[keyProvider] = config.provider.id
+            it[keyApi] = config.apiKey.trim()
+            it[keyModel] = config.model.trim()
+            it[keyBaseUrl] = config.baseUrl.trim()
+        }
     }
 }
 

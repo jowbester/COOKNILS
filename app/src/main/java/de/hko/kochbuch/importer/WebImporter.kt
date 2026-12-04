@@ -16,11 +16,11 @@ import java.io.IOException
  * Importiert Rezepte von Webseiten.
  * 1. schema.org/Recipe als JSON-LD (Chefkoch und die meisten großen Seiten)
  * 2. schema.org als Microdata (itemprop=...)
- * 3. Notlösung: Seitentext an Claude schicken (falls API-Schlüssel hinterlegt)
+ * 3. Notlösung: Seitentext an die KI schicken (falls API-Schlüssel hinterlegt)
  */
 class WebImporter(
     private val http: OkHttpClient,
-    private val claude: ClaudeClient,
+    private val ai: AiClient,
     private val browser: WebViewFetcher,
 ) {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
@@ -46,10 +46,10 @@ class WebImporter(
                     (direct.exceptionOrNull()?.message ?: viaBrowser.exceptionOrNull()?.message ?: "unbekannter Fehler"),
             )
 
-        // 3. Versuch: Seitentext von Claude auslesen lassen
-        if (claude.isConfigured()) {
+        // 3. Versuch: Seitentext von der KI auslesen lassen
+        if (ai.isConfigured()) {
             val text = pageText(doc.clone())
-            val draft = claude.recipeFromText(text, categories)
+            val draft = ai.recipeFromText(text, categories)
             return draft.copy(sourceUrl = url, imageUrl = ogImage(doc))
         }
 
@@ -63,7 +63,7 @@ class WebImporter(
         }
         throw IOException(
             "Auf dieser Seite wurde kein Rezept erkannt. " +
-                "Mit einem Claude-API-Schlüssel (Einstellungen) kann die App es trotzdem auslesen.",
+                "Mit einem KI-API-Schlüssel (Einstellungen) kann die App es trotzdem auslesen.",
         )
     }
 

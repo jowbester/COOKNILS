@@ -13,7 +13,7 @@ import java.io.IOException
 
 /**
  * Wandelt die Seiten einer PDF in Bilder um. Danach laufen sie durch
- * dieselbe Erkennung wie Fotos (Handy-Texterkennung oder Claude).
+ * dieselbe Erkennung wie Fotos (Handy-Texterkennung oder KI).
  */
 object PdfPages {
     const val MAX_PAGES = 6

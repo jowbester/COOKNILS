@@ -1,5 +1,11 @@
 package de.hko.kochbuch.ui
 
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.RadioButton
+import androidx.compose.ui.semantics.Role
+import de.hko.kochbuch.data.AiConfig
+import de.hko.kochbuch.data.AiProvider
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -67,7 +73,6 @@ import androidx.compose.ui.unit.dp
 import de.hko.kochbuch.AppContainer
 import de.hko.kochbuch.BuildConfig
 import de.hko.kochbuch.data.CategoryEntity
-import de.hko.kochbuch.data.Settings
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -181,15 +186,23 @@ fun SettingsScreen(
 ) {
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
-    val storedKey by container.settings.apiKey.collectAsState(initial = "")
-    val storedModel by container.settings.model.collectAsState(initial = Settings.DEFAULT_MODEL)
+    val storedAi by container.settings.ai.collectAsState(initial = null)
+    var provider by remember { mutableStateOf(AiProvider.ANTHROPIC) }
     var key by remember { mutableStateOf("") }
     var model by remember { mutableStateOf("") }
+    var baseUrl by remember { mutableStateOf("") }
     var showKey by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
 
-    LaunchedEffect(storedKey) { key = storedKey }
-    LaunchedEffect(storedModel) { model = storedModel }
+    LaunchedEffect(storedAi) {
+        storedAi?.let {
+            provider = it.provider
+            key = it.apiKey
+            model = it.model
+            baseUrl = it.baseUrl
+        }
+    }
+    val currentAi = AiConfig(provider, key, model, if (provider == AiProvider.OPENAI_COMPATIBLE) baseUrl else "")
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/zip"),
@@ -280,18 +293,56 @@ fun SettingsScreen(
             HorizontalDivider()
             Text("KI-Erkennung (optional)", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Mit einem eigenen Claude-API-Schlüssel (console.anthropic.com) liest die App fotografierte Rezepte " +
-                    "deutlich genauer aus, auch Handschrift. Kostet pro Scan etwa 1–3 Cent. " +
-                    "Der Schlüssel bleibt nur auf diesem Handy.",
+                "Mit einem eigenen API-Schlüssel liest die App fotografierte Rezepte deutlich genauer aus, " +
+                    "auch Handschrift. Kostet je nach Modell etwa 0,1–3 Cent pro Scan. " +
+                    "Das Modell muss Bilder verstehen können. Der Schlüssel bleibt nur auf diesem Handy.",
                 style = MaterialTheme.typography.bodySmall,
             )
+            Text("Anbieter", style = MaterialTheme.typography.labelLarge)
+            Column(Modifier.selectableGroup()) {
+                AiProvider.entries.forEach { option ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .selectable(
+                                selected = provider == option,
+                                role = Role.RadioButton,
+                                onClick = {
+                                    if (provider != option) {
+                                        // Standardmodell des alten Anbieters durch das des neuen ersetzen
+                                        if (model.isBlank() || model == provider.defaultModel) model = option.defaultModel
+                                        provider = option
+                                    }
+                                },
+                            )
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = provider == option, onClick = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(option.label)
+                    }
+                }
+            }
+            if (provider == AiProvider.OPENAI_COMPATIBLE) {
+                OutlinedTextField(
+                    value = baseUrl,
+                    onValueChange = { baseUrl = it },
+                    label = { Text("API-Adresse (Base-URL)") },
+                    placeholder = { Text(provider.defaultBaseUrl) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    supportingText = { Text("Endet meist auf /v1, leer = ${provider.defaultBaseUrl}") },
+                )
+            }
             OutlinedTextField(
                 value = key,
                 onValueChange = { key = it },
-                label = { Text("Claude-API-Schlüssel") },
+                label = { Text("API-Schlüssel") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
                 visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
+                supportingText = { Text("Erhältlich bei ${provider.keyHint}") },
                 trailingIcon = {
                     IconButton(onClick = { showKey = !showKey }) {
                         Icon(if (showKey) Icons.Default.VisibilityOff else Icons.Default.Visibility, "Anzeigen")
@@ -304,17 +355,24 @@ fun SettingsScreen(
                 label = { Text("Modell") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
-                supportingText = { Text("Standard: ${Settings.DEFAULT_MODEL}") },
+                supportingText = {
+                    Text(
+                        when (provider) {
+                            AiProvider.OPENROUTER -> "Modell-ID von openrouter.ai/models, z. B. ${provider.defaultModel}"
+                            AiProvider.OPENAI_COMPATIBLE -> "Modellname des Anbieters, z. B. gpt-5-mini"
+                            AiProvider.ANTHROPIC -> "Standard: ${provider.defaultModel}"
+                        },
+                    )
+                },
             )
             Button(
                 onClick = {
                     scope.launch {
-                        container.settings.setApiKey(key)
-                        container.settings.setModel(model.ifBlank { Settings.DEFAULT_MODEL })
+                        container.settings.setAi(currentAi.copy(model = model.ifBlank { provider.defaultModel }))
                         snackbar.showSnackbar("Gespeichert")
                     }
                 },
-                enabled = key != storedKey || model != storedModel,
+                enabled = storedAi != null && currentAi != storedAi,
             ) { Text("Speichern") }
 
             HorizontalDivider()

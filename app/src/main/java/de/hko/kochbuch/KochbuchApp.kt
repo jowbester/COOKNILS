@@ -8,7 +8,7 @@ import de.hko.kochbuch.data.RecipeDraft
 import de.hko.kochbuch.data.RecipeRepository
 import de.hko.kochbuch.data.Settings
 import de.hko.kochbuch.importer.BackupManager
-import de.hko.kochbuch.importer.ClaudeClient
+import de.hko.kochbuch.importer.AiClient
 import de.hko.kochbuch.importer.BatchImporter
 import de.hko.kochbuch.importer.OcrScanner
 import de.hko.kochbuch.importer.PdfImporter
@@ -39,10 +39,10 @@ class AppContainer(app: Application) {
     val images = ImageStore(app, http)
     val repository = RecipeRepository(db, images)
     val settings = Settings(app)
-    val claude = ClaudeClient(app, http, settings)
-    val webImporter = WebImporter(http, claude, WebViewFetcher(app))
+    val ai = AiClient(app, http, settings)
+    val webImporter = WebImporter(http, ai, WebViewFetcher(app))
     val ocr = OcrScanner(app)
-    val pdfImporter = PdfImporter(app, ocr, claude)
+    val pdfImporter = PdfImporter(app, ocr, ai)
 
     /** Läuft unabhängig von Bildschirmen (z. B. Sammel-Import) */
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)

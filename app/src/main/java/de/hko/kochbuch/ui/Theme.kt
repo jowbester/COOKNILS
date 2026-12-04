@@ -1,6 +1,14 @@
 package de.hko.kochbuch.ui
 
+import androidx.compose.foundation.IndicationNodeFactory
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LocalRippleConfiguration
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -38,10 +46,22 @@ private val Dark = darkColorScheme(
     surface = Color(0xFF1C1715),
 )
 
+/** Keine Klick-Animation (Welle) bei einfachen klickbaren Elementen. */
+private object NoIndication : IndicationNodeFactory {
+    override fun create(interactionSource: InteractionSource): DelegatableNode = object : Modifier.Node() {}
+    override fun equals(other: Any?) = other === this
+    override fun hashCode() = 0
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun KochbuchTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = if (isSystemInDarkTheme()) Dark else Light,
-        content = content,
-    )
+    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) Dark else Light) {
+        CompositionLocalProvider(
+            // Material-Buttons, Listen, Chips usw. ohne Welle
+            LocalRippleConfiguration provides null,
+            LocalIndication provides NoIndication,
+            content = content,
+        )
+    }
 }

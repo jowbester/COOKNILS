@@ -25,7 +25,7 @@ import java.io.IOException
 class PdfImporter(
     private val context: Context,
     private val ocr: OcrScanner,
-    private val claude: ClaudeClient,
+    private val ai: AiClient,
 ) {
     init {
         PDFBoxResourceLoader.init(context.applicationContext)
@@ -36,11 +36,11 @@ class PdfImporter(
         val hasText = text.count { it.isLetter() } >= 80
 
         val draft = when {
-            hasText && useAi -> claude.recipeFromText(text, categories)
+            hasText && useAi -> ai.recipeFromText(text, categories)
             hasText -> OcrRecipeParser.parseText(text).toDraft()
             else -> {
                 val pages = PdfPages.render(context, pdf)
-                if (useAi) claude.recipeFromImages(pages, categories) else ocr.scan(pages)
+                if (useAi) ai.recipeFromImages(pages, categories) else ocr.scan(pages)
             }
         }
         val title = draft.title.ifBlank { fileName(pdf)?.substringBeforeLast('.').orEmpty() }
