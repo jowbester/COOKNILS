@@ -62,7 +62,7 @@ import de.hko.kochbuch.data.FoodEntity
 import de.hko.kochbuch.data.RecipeEntity
 import de.hko.kochbuch.domain.Nutrition
 import de.hko.kochbuch.domain.formatNumber
-import kotlinx.coroutines.delay
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import kotlinx.coroutines.launch
 
 /** Was mit dem gewählten Lebensmittel passieren soll. */
@@ -110,9 +110,12 @@ fun FoodPickerScreen(
     var recipePicker by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
 
+    val keyboard = LocalSoftwareKeyboardController.current
+
     fun searchOnline(q: String) {
         val clean = q.trim()
         if (clean.length < 2 || clean == onlineQuery) return
+        keyboard?.hide()
         onlineQuery = clean
         onlineLoading = true
         onlineError = null
@@ -129,13 +132,14 @@ fun FoodPickerScreen(
         }
     }
 
-    // Eigene Lebensmittel sofort, Open Food Facts nach kurzer Tipp-Pause
+    // Eigene Lebensmittel sofort beim Tippen. Open Food Facts nur auf Enter/„Suchen“,
+    // weil die Suche dort pro Minute stark begrenzt ist.
     LaunchedEffect(query) {
         local = tracking.searchLocal(query)
-        if (query.trim().length >= 3) {
-            delay(900)
-            searchOnline(query)
-        }
+    }
+    // Beim Zuordnen einer Zutat direkt mit dem Zutatennamen suchen
+    LaunchedEffect(Unit) {
+        if (config.initialQuery.isNotBlank() && query == config.initialQuery) searchOnline(query)
     }
 
     Scaffold(
@@ -259,6 +263,16 @@ fun FoodPickerScreen(
                                 onClick = { onlineQuery = ""; searchOnline(query) },
                                 modifier = Modifier.padding(horizontal = 8.dp),
                             ) { Text("Nochmal versuchen") }
+                        }
+                    }
+                    if (!onlineLoading && query.trim() != onlineQuery) {
+                        item {
+                            Text(
+                                "Enter drücken oder „Suchen“ tippen, um in Open Food Facts zu suchen.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                            )
                         }
                     }
                     if (!onlineLoading && onlineError == null && online.isEmpty() && onlineQuery == query.trim()) {

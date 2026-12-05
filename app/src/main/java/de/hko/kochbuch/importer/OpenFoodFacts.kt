@@ -3,6 +3,7 @@ package de.hko.kochbuch.importer
 import de.hko.kochbuch.BuildConfig
 import de.hko.kochbuch.data.FoodEntity
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -24,19 +25,33 @@ import java.io.IOException
  */
 class OpenFoodFacts(private val http: OkHttpClient) {
 
+    /** Zuletzt gesuchte Begriffe, damit gleiche Suchen keine neue Anfrage auslösen. */
+    private val searchCache = object : LinkedHashMap<String, Pair<Long, List<FoodEntity>>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, List<FoodEntity>>>?) =
+            size > 30
+    }
+
     suspend fun search(query: String): List<FoodEntity> = withContext(Dispatchers.IO) {
+        val key = query.trim().lowercase()
+        synchronized(searchCache) {
+            searchCache[key]?.let { (time, results) ->
+                if (System.currentTimeMillis() - time < CACHE_MILLIS) return@withContext results
+            }
+        }
         val url = "https://de.openfoodfacts.org/cgi/search.pl".toHttpUrl().newBuilder()
             .addQueryParameter("search_terms", query.trim())
             .addQueryParameter("search_simple", "1")
             .addQueryParameter("action", "process")
             .addQueryParameter("json", "1")
-            .addQueryParameter("page_size", "40")
+            .addQueryParameter("page_size", "25")
             .addQueryParameter("lc", "de")
             .addQueryParameter("sort_by", "unique_scans_n")
             .addQueryParameter("fields", FIELDS)
             .build()
         val root = get(url.toString()) ?: throw IOException("Open Food Facts hat nicht geantwortet")
-        OffParser.searchResults(root)
+        val results = OffParser.searchResults(root)
+        synchronized(searchCache) { searchCache[key] = System.currentTimeMillis() to results }
+        results
     }
 
     /** Produkt per Barcode, null wenn unbekannt. */
@@ -48,26 +63,51 @@ class OpenFoodFacts(private val http: OkHttpClient) {
         OffParser.productResponse(root)
     }
 
-    private fun get(url: String): JsonObject? {
+    /** Fragt an; bei „zu viele Anfragen“/„überlastet“ wird einmal nach kurzer Pause wiederholt. */
+    private suspend fun get(url: String): JsonObject? {
+        val first = fetch(url)
+        if (first !is Busy) return (first as Ok).json
+        // Retry-After beachten, aber nicht ewig warten
+        delay((first.retryAfterSeconds ?: 3L).coerceIn(2L, 8L) * 1000)
+        return when (val second = fetch(url)) {
+            is Ok -> second.json
+            is Busy -> throw IOException(
+                if (second.code == 429) {
+                    "Zu viele Suchen in kurzer Zeit – Open Food Facts erlaubt nur wenige pro Minute. Bitte etwa eine Minute warten."
+                } else {
+                    "Open Food Facts ist gerade überlastet (Problem auf deren Seite) – bitte später nochmal versuchen."
+                },
+            )
+        }
+    }
+
+    private sealed interface FetchResult
+    private class Ok(val json: JsonObject?) : FetchResult
+    private class Busy(val code: Int, val retryAfterSeconds: Long?) : FetchResult
+
+    private fun fetch(url: String): FetchResult {
         val request = Request.Builder()
             .url(url)
             .header("User-Agent", USER_AGENT)
             .header("Accept", "application/json")
             .build()
         http.newCall(request).execute().use { response ->
-            if (response.code == 404) return null
-            if (response.code == 429 || response.code == 503) {
-                throw IOException("Open Food Facts ist gerade überlastet – bitte kurz warten und nochmal versuchen")
+            if (response.code == 404) return Ok(null)
+            if (response.code == 429 || response.code == 503 || response.code == 502 || response.code == 504) {
+                return Busy(response.code, response.header("Retry-After")?.trim()?.toLongOrNull())
             }
             if (!response.isSuccessful) throw IOException("Open Food Facts: Fehler ${response.code}")
             val body = response.body?.string().orEmpty()
-            return runCatching { json.parseToJsonElement(body).jsonObject }
-                .getOrElse { throw IOException("Open Food Facts: unerwartete Antwort") }
+            return Ok(
+                runCatching { json.parseToJsonElement(body).jsonObject }
+                    .getOrElse { throw IOException("Open Food Facts: unerwartete Antwort") },
+            )
         }
     }
 
     companion object {
         private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+        private const val CACHE_MILLIS = 30 * 60 * 1000L
         private const val FIELDS =
             "code,product_name,product_name_de,generic_name_de,brands,nutriments,serving_quantity"
         val USER_AGENT = "Kochbuch-Android/${BuildConfig.VERSION_NAME} (https://github.com/jowbester/cooknils)"
