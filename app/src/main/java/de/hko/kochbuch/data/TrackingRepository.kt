@@ -22,6 +22,8 @@ class TrackingRepository(
 
     fun observeCustomFoods() = foods.observeCustom()
     fun observeRecentFoods() = foods.observeRecent()
+    fun observeFavoriteFoods() = foods.observeFavorites()
+    fun observeOwnAndFavoriteFoods() = foods.observeOwnAndFavorites()
     suspend fun getAllFoods() = foods.getAll()
     suspend fun getFood(id: Long) = foods.get(id)
     suspend fun searchLocal(query: String) = if (query.isBlank()) emptyList() else foods.search(query.trim())
@@ -42,7 +44,12 @@ class TrackingRepository(
         if (food.source == FoodEntity.SOURCE_OFF && food.barcode != null) {
             val existing = foods.byBarcode(food.barcode)
             if (existing != null && existing.source == FoodEntity.SOURCE_OFF) {
-                foods.update(food.copy(id = existing.id, lastUsed = existing.lastUsed, createdAt = existing.createdAt))
+                foods.update(
+                    food.copy(
+                        id = existing.id, lastUsed = existing.lastUsed, createdAt = existing.createdAt,
+                        favorite = food.favorite || existing.favorite,
+                    ),
+                )
                 return existing.id
             }
         }
@@ -50,6 +57,17 @@ class TrackingRepository(
     }
 
     suspend fun deleteFood(id: Long) = foods.delete(id)
+
+    /**
+     * Markiert ein Lebensmittel als Favorit (oder entfernt die Markierung). Noch nicht gespeicherte
+     * Treffer von Open Food Facts werden dabei lokal abgelegt, damit sie auch offline verfügbar sind.
+     * Gibt das gespeicherte Lebensmittel zurück.
+     */
+    suspend fun setFavorite(food: FoodEntity, favorite: Boolean): FoodEntity {
+        val id = if (food.id == 0L) saveFood(food.copy(favorite = favorite)) else food.id
+        foods.setFavorite(id, favorite)
+        return foods.get(id) ?: food.copy(id = id, favorite = favorite)
+    }
 
     // ---- Tagebuch ----
 

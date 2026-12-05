@@ -150,6 +150,8 @@ data class FoodEntity(
     val servingGrams: Double? = null,
     val lastUsed: Long = 0,
     val createdAt: Long = System.currentTimeMillis(),
+    /** Favorit: oben in der Auswahl, dauerhaft lokal gespeichert und damit auch offline verfügbar */
+    val favorite: Boolean = false,
 ) {
     val per100 get() = Nutrition(kcal100, protein100, carbs100, fat100)
     val isCustom get() = source == SOURCE_CUSTOM

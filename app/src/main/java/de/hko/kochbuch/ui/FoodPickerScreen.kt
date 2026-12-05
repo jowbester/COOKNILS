@@ -100,6 +100,8 @@ fun FoodPickerScreen(
     val recent by recentFlow.collectAsState(initial = emptyList())
     val customFlow = remember { tracking.observeCustomFoods() }
     val custom by customFlow.collectAsState(initial = emptyList())
+    val favoritesFlow = remember { tracking.observeFavoriteFoods() }
+    val favorites by favoritesFlow.collectAsState(initial = emptyList())
 
     var chosen by remember { mutableStateOf<FoodEntity?>(null) }
     var scanning by remember { mutableStateOf(false) }
@@ -111,6 +113,34 @@ fun FoodPickerScreen(
     var busy by remember { mutableStateOf(false) }
 
     val keyboard = LocalSoftwareKeyboardController.current
+
+    // Treffer von Open Food Facts sind noch nicht gespeichert (id = 0) – dann über den Barcode zuordnen
+    fun favoriteOf(food: FoodEntity): FoodEntity? = favorites.firstOrNull {
+        (food.id != 0L && it.id == food.id) ||
+            (food.id == 0L && food.barcode != null && it.barcode == food.barcode)
+    }
+
+    fun toggleFavorite(food: FoodEntity) {
+        scope.launch {
+            runCatching {
+                val fav = favoriteOf(food)
+                if (fav != null) {
+                    tracking.setFavorite(fav, false)
+                    snackbar.showSnackbar("Aus Favoriten entfernt")
+                } else {
+                    val saved = tracking.setFavorite(food, true)
+                    if (chosen === food) chosen = saved
+                    snackbar.showSnackbar("Als Favorit gespeichert – auch offline verfügbar")
+                }
+            }.onFailure { snackbar.showSnackbar("Fehler: ${it.message}") }
+        }
+    }
+
+    @Composable
+    fun FoodItem(food: FoodEntity) = FoodRow(
+        food,
+        trailing = { FavoriteButton(favoriteOf(food) != null) { toggleFavorite(food) } },
+    ) { chosen = food }
 
     fun searchOnline(q: String) {
         val clean = q.trim()
@@ -215,20 +245,26 @@ fun FoodPickerScreen(
 
             LazyColumn(contentPadding = PaddingValues(bottom = 32.dp)) {
                 if (query.isBlank()) {
-                    if (recent.isNotEmpty()) {
-                        item { ListHeader("Zuletzt verwendet") }
-                        items(recent, key = { "r${it.id}" }) { FoodRow(it) { chosen = it } }
+                    if (favorites.isNotEmpty()) {
+                        item { ListHeader("Favoriten") }
+                        items(favorites, key = { "f${it.id}" }) { FoodItem(it) }
                     }
-                    val customOnly = custom.filter { c -> recent.none { it.id == c.id } }
+                    val recentOnly = recent.filter { r -> favorites.none { it.id == r.id } }
+                    if (recentOnly.isNotEmpty()) {
+                        item { ListHeader("Zuletzt verwendet") }
+                        items(recentOnly, key = { "r${it.id}" }) { FoodItem(it) }
+                    }
+                    val customOnly = custom.filter { c -> recent.none { it.id == c.id } && favorites.none { it.id == c.id } }
                     if (customOnly.isNotEmpty()) {
                         item { ListHeader("Eigene Lebensmittel") }
-                        items(customOnly, key = { "c${it.id}" }) { FoodRow(it) { chosen = it } }
+                        items(customOnly, key = { "c${it.id}" }) { FoodItem(it) }
                     }
-                    if (recent.isEmpty() && custom.isEmpty()) {
+                    if (recent.isEmpty() && custom.isEmpty() && favorites.isEmpty()) {
                         item {
                             Text(
                                 "Suche ein Lebensmittel (z. B. „Haferflocken“) – gesucht wird in deinen eigenen " +
-                                    "Lebensmitteln und in der freien Datenbank Open Food Facts. Oder scanne den Barcode einer Packung.",
+                                    "Lebensmitteln und in der freien Datenbank Open Food Facts. Oder scanne den Barcode einer Packung. " +
+                                    "Mit dem Stern merkst du dir ein Lebensmittel als Favorit – es steht dann hier oben und ist auch offline verfügbar.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(16.dp),
@@ -238,7 +274,7 @@ fun FoodPickerScreen(
                 } else {
                     if (local.isNotEmpty()) {
                         item { ListHeader("Eigene & gespeicherte") }
-                        items(local, key = { "l${it.id}" }) { FoodRow(it) { chosen = it } }
+                        items(local, key = { "l${it.id}" }) { FoodItem(it) }
                     }
                     item {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -285,7 +321,7 @@ fun FoodPickerScreen(
                             )
                         }
                     }
-                    items(online, key = { "o${it.barcode}${it.name}" }) { FoodRow(it) { chosen = it } }
+                    items(online, key = { "o${it.barcode}${it.name}" }) { FoodItem(it) }
                 }
             }
         }
@@ -298,6 +334,8 @@ fun FoodPickerScreen(
             title = "Wie viel?",
             confirmLabel = config.confirmLabel,
             hint = config.amountHint,
+            isFavorite = favoriteOf(food) != null,
+            onToggleFavorite = { toggleFavorite(food) },
             onDismiss = { chosen = null },
             onConfirm = { grams ->
                 chosen = null

@@ -131,7 +131,7 @@ fun TrackingScreen(
                 title = { Text("Tracking", fontWeight = FontWeight.SemiBold) },
                 actions = {
                     IconButton(onClick = onCalendar) { Icon(Icons.Default.CalendarMonth, "Kalender & Verlauf") }
-                    IconButton(onClick = onFoods) { Icon(Icons.Default.Fastfood, "Eigene Lebensmittel") }
+                    IconButton(onClick = onFoods) { Icon(Icons.Default.Fastfood, "Meine Lebensmittel") }
                     IconButton(onClick = onGoals) { Icon(Icons.Default.Tune, "Ziele") }
                 },
             )
@@ -668,7 +668,7 @@ private fun KcalChart(month: YearMonth, totals: List<DayTotal>, goalKcal: Int) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FoodsScreen(container: AppContainer, onBack: () -> Unit) {
-    val foodsFlow = remember { container.tracking.observeCustomFoods() }
+    val foodsFlow = remember { container.tracking.observeOwnAndFavoriteFoods() }
     val foods by foodsFlow.collectAsState(initial = emptyList())
     val scope = rememberCoroutineScope()
     var editing by remember { mutableStateOf<FoodEntity?>(null) }
@@ -678,7 +678,7 @@ fun FoodsScreen(container: AppContainer, onBack: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Eigene Lebensmittel") },
+                title = { Text("Meine Lebensmittel") },
                 navigationIcon = {
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück") }
                 },
@@ -692,7 +692,8 @@ fun FoodsScreen(container: AppContainer, onBack: () -> Unit) {
             Box(Modifier.padding(padding)) {
                 EmptyState(
                     "Noch keine eigenen Lebensmittel",
-                    "Lege Lebensmittel mit eigenen Nährwerten an, z. B. von einer Verpackung oder aus einem Kochbuch.",
+                    "Lege Lebensmittel mit eigenen Nährwerten an, z. B. von einer Verpackung oder aus einem Kochbuch. " +
+                        "Gesuchte oder gescannte Lebensmittel kannst du mit dem Stern als Favorit merken – sie erscheinen dann hier.",
                 )
             }
         } else {
@@ -701,6 +702,9 @@ fun FoodsScreen(container: AppContainer, onBack: () -> Unit) {
                     FoodRow(
                         f,
                         trailing = {
+                            FavoriteButton(f.favorite) {
+                                scope.launch { container.tracking.setFavorite(f, !f.favorite) }
+                            }
                             IconButton(onClick = { confirmDelete = f }) { Icon(Icons.Default.Delete, "Löschen") }
                         },
                     ) { editing = f }

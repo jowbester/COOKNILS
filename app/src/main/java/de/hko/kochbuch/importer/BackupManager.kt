@@ -102,6 +102,7 @@ class BackupManager(
                             f.servingGrams?.let { put("servingGrams", it) }
                             put("lastUsed", f.lastUsed)
                             put("createdAt", f.createdAt)
+                            if (f.favorite) put("favorite", true)
                         }
                     }
                 }
@@ -331,11 +332,13 @@ class BackupManager(
                 servingGrams = o.d("servingGrams"),
                 lastUsed = o.l("lastUsed") ?: 0,
                 createdAt = o.l("createdAt") ?: System.currentTimeMillis(),
+                favorite = (o["favorite"] as? JsonPrimitive)?.booleanOrNull ?: false,
             )
             val same = existing.firstOrNull {
                 it.name == food.name && it.brand == food.brand && it.barcode == food.barcode && it.source == food.source
             }
             val newId = same?.id ?: tracking.saveFood(food)
+            if (food.favorite && same != null && !same.favorite) tracking.setFavorite(same, true)
             o.l("id")?.let { idMap[it] = newId }
         }
 

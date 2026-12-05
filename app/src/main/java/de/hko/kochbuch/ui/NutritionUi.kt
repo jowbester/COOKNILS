@@ -14,7 +14,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -137,6 +142,9 @@ fun AmountDialog(
     title: String,
     confirmLabel: String,
     hint: String? = null,
+    /** Favoriten-Stern anzeigen, wenn gesetzt */
+    isFavorite: Boolean = false,
+    onToggleFavorite: (() -> Unit)? = null,
     onDismiss: () -> Unit,
     onConfirm: (Double) -> Unit,
 ) {
@@ -144,7 +152,12 @@ fun AmountDialog(
     val g = parseDecimal(grams)
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, Modifier.weight(1f))
+                if (onToggleFavorite != null) FavoriteButton(isFavorite, onToggleFavorite)
+            }
+        },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(food.displayName, style = MaterialTheme.typography.titleSmall)
@@ -185,6 +198,18 @@ fun AmountDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Abbrechen") } },
     )
+}
+
+/** Stern zum Merken eines Lebensmittels als Favorit. */
+@Composable
+fun FavoriteButton(isFavorite: Boolean, onToggle: () -> Unit) {
+    IconButton(onClick = onToggle) {
+        Icon(
+            if (isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
+            if (isFavorite) "Aus Favoriten entfernen" else "Als Favorit merken",
+            tint = if (isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }
 
 /** Eigenes Lebensmittel anlegen oder ändern. Nährwerte pro 100 g. */

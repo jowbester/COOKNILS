@@ -137,12 +137,21 @@ interface FoodDao {
 
     @Query(
         "SELECT * FROM foods WHERE name LIKE '%' || :query || '%' OR brand LIKE '%' || :query || '%' " +
-            "ORDER BY (source = 'custom') DESC, lastUsed DESC, name COLLATE NOCASE LIMIT 50",
+            "ORDER BY favorite DESC, (source = 'custom') DESC, lastUsed DESC, name COLLATE NOCASE LIMIT 50",
     )
     suspend fun search(query: String): List<FoodEntity>
 
     @Query("SELECT * FROM foods WHERE lastUsed > 0 ORDER BY lastUsed DESC LIMIT 30")
     fun observeRecent(): Flow<List<FoodEntity>>
+
+    @Query("SELECT * FROM foods WHERE favorite = 1 ORDER BY name COLLATE NOCASE")
+    fun observeFavorites(): Flow<List<FoodEntity>>
+
+    @Query("SELECT * FROM foods WHERE source = 'custom' OR favorite = 1 ORDER BY favorite DESC, name COLLATE NOCASE")
+    fun observeOwnAndFavorites(): Flow<List<FoodEntity>>
+
+    @Query("UPDATE foods SET favorite = :favorite WHERE id = :id")
+    suspend fun setFavorite(id: Long, favorite: Boolean)
 
     @Query("SELECT * FROM foods WHERE barcode = :barcode ORDER BY (source = 'custom') DESC LIMIT 1")
     suspend fun byBarcode(barcode: String): FoodEntity?
@@ -210,6 +219,13 @@ interface IngredientFoodDao {
     suspend fun delete(recipeId: String, key: String)
 }
 
+/** Version 3 -> 4: Lebensmittel als Favorit */
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `foods` ADD COLUMN `favorite` INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
 /** Version 2 -> 3: Nährwerte und Kalorien-Tracking */
 val MIGRATION_2_3 = object : Migration(2, 3) {
     override fun migrate(db: SupportSQLiteDatabase) {
@@ -264,7 +280,7 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
         RecipeEntity::class, CategoryEntity::class, RecipeCategoryCrossRef::class, PlanEntry::class,
         FoodEntity::class, LogEntry::class, IngredientFood::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 @TypeConverters(Converters::class)
@@ -281,7 +297,7 @@ abstract class KochbuchDatabase : RoomDatabase() {
 
         fun create(context: Context): KochbuchDatabase =
             Room.databaseBuilder(context, KochbuchDatabase::class.java, "kochbuch.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .addCallback(object : Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         DEFAULT_CATEGORIES.forEachIndexed { index, name ->
