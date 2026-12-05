@@ -61,4 +61,5 @@ fun OcrRecipeParser.Result.toDraft() = RecipeDraft(
     prepTime = prepTime,
     cookTime = cookTime,
     totalTime = totalTime,
+    nutrition = nutrition,
 )

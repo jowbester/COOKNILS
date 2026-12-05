@@ -7,6 +7,8 @@ import android.util.Base64
 import de.hko.kochbuch.data.ImageStore
 import de.hko.kochbuch.data.RecipeDraft
 import de.hko.kochbuch.data.Settings
+import de.hko.kochbuch.domain.Nutrition
+import de.hko.kochbuch.domain.NutritionText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -104,6 +106,10 @@ class AiClient(
             steps = SchemaRecipe.strings(obj["steps"]),
             notes = str("notes"),
             categoryNames = SchemaRecipe.strings(obj["categories"]),
+            nutrition = (obj["nutrition"] as? kotlinx.serialization.json.JsonObject)?.let { n ->
+                fun num(k: String) = NutritionText.value(SchemaRecipe.text(n[k]))
+                num("kcal")?.let { Nutrition(it, num("protein") ?: 0.0, num("carbs") ?: 0.0, num("fat") ?: 0.0) }
+            },
         )
     }
 
@@ -121,7 +127,8 @@ class AiClient(
           "ingredients": ["200 g Mehl", "1 ½ EL Olivenöl", "Für die Soße:", "1 Zwiebel"],
           "steps": ["Erster Arbeitsschritt.", "Zweiter Arbeitsschritt."],
           "notes": "Tipps oder leer",
-          "categories": []
+          "categories": [],
+          "nutrition": {"kcal": 450, "protein": 20, "carbs": 50, "fat": 15}
         }
         Regeln:
         - Jede Zutat ist ein eigener Eintrag im Format "Menge Einheit Zutat" (Menge zuerst!),
@@ -133,6 +140,8 @@ class AiClient(
           Offensichtliche Erkennungs- oder Tippfehler korrigieren.
         - Sprache: Deutsch (wenn das Rezept in einer anderen Sprache ist, ins Deutsche übersetzen).
         - "categories": wähle passende aus dieser Liste (oder leer lassen): ${categories.joinToString(", ") { "\"$it\"" }}
+        - "nutrition": Nährwerte PRO PORTION (kcal, Eiweiß/Kohlenhydrate/Fett in Gramm), nur wenn sie im
+          Rezept angegeben sind (z. B. "Pro Portion: 450 kcal, 20 g E, 15 g F, 50 g KH"). Sonst null. Nicht schätzen.
         - Wenn kein Rezept zu erkennen ist, antworte mit {"error": "kurze Begründung auf Deutsch"}.
     """.trimIndent()
 }

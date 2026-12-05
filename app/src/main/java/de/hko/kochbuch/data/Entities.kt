@@ -12,6 +12,7 @@ import androidx.room.TypeConverter
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
+import de.hko.kochbuch.domain.Nutrition
 
 @Entity(tableName = "recipes")
 data class RecipeEntity(
@@ -36,7 +37,17 @@ data class RecipeEntity(
     val favorite: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
-)
+    /** Nährwerte pro Portion laut Rezept (Import oder selbst eingetragen) */
+    val kcal: Double? = null,
+    val protein: Double? = null,
+    val carbs: Double? = null,
+    val fat: Double? = null,
+    /** true = Angabe aus dem Rezept statt der aus den Zutaten berechneten Werte nutzen */
+    val preferStatedNutrition: Boolean = false,
+) {
+    val statedNutrition: Nutrition?
+        get() = kcal?.let { Nutrition(it, protein ?: 0.0, carbs ?: 0.0, fat ?: 0.0) }
+}
 
 @Entity(tableName = "categories")
 data class CategoryEntity(
@@ -118,4 +129,93 @@ data class PlanItem(
     @Embedded val entry: PlanEntry,
     @Relation(parentColumn = "recipeId", entityColumn = "id")
     val recipe: RecipeEntity?,
+)
+
+// ---- Kalorien-Tracking ----
+
+/** Lebensmittel mit Nährwerten pro 100 g: selbst angelegt oder von Open Food Facts übernommen. */
+@Entity(tableName = "foods", indices = [Index("barcode")])
+data class FoodEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val brand: String = "",
+    val barcode: String? = null,
+    /** "custom" oder "off" (Open Food Facts) */
+    val source: String = SOURCE_CUSTOM,
+    val kcal100: Double,
+    val protein100: Double = 0.0,
+    val carbs100: Double = 0.0,
+    val fat100: Double = 0.0,
+    /** Gewicht einer Portion/eines Stücks in Gramm (optional) */
+    val servingGrams: Double? = null,
+    val lastUsed: Long = 0,
+    val createdAt: Long = System.currentTimeMillis(),
+) {
+    val per100 get() = Nutrition(kcal100, protein100, carbs100, fat100)
+    val isCustom get() = source == SOURCE_CUSTOM
+    val displayName get() = if (brand.isBlank()) name else "$name ($brand)"
+
+    companion object {
+        const val SOURCE_CUSTOM = "custom"
+        const val SOURCE_OFF = "off"
+    }
+}
+
+/**
+ * Ein Eintrag im Ernährungstagebuch. Die Nährwerte werden beim Eintragen festgehalten,
+ * damit der Verlauf stimmt, auch wenn Lebensmittel oder Rezepte später geändert werden.
+ */
+@Entity(tableName = "log_entries", indices = [Index("day")])
+data class LogEntry(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    /** Tag als LocalDate.toEpochDay() */
+    val day: Long,
+    val time: Long = System.currentTimeMillis(),
+    val name: String,
+    /** Menge und Einheit, z. B. 150 "g" oder 40 "%" (vom Rezept) oder 1 "" (Schnelleintrag) */
+    val amount: Double = 1.0,
+    val amountUnit: String = "",
+    val kcal: Double,
+    val protein: Double = 0.0,
+    val carbs: Double = 0.0,
+    val fat: Double = 0.0,
+    val foodId: Long? = null,
+    val recipeId: String? = null,
+) {
+    val nutrition get() = Nutrition(kcal, protein, carbs, fat)
+}
+
+/** Zuordnung einer Rezeptzutat zu einem Lebensmittel. */
+@Entity(
+    tableName = "ingredient_foods",
+    primaryKeys = ["recipeId", "ingredientKey"],
+    foreignKeys = [
+        ForeignKey(
+            entity = RecipeEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["recipeId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+        ForeignKey(
+            entity = FoodEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["foodId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [Index("foodId")],
+)
+data class IngredientFood(
+    val recipeId: String,
+    /** Zutatenname in Kleinbuchstaben, siehe GramEstimator.key */
+    val ingredientKey: String,
+    val foodId: Long,
+    /** Gramm pro Mengeneinheit der Zutat (z. B. 1 bei "200 g", 80 bei "2 Zwiebeln") */
+    val gramsPerUnit: Double,
+)
+
+data class IngredientFoodWithFood(
+    @Embedded val link: IngredientFood,
+    @Relation(parentColumn = "foodId", entityColumn = "id")
+    val food: FoodEntity?,
 )

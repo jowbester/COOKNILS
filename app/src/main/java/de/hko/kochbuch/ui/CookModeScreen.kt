@@ -42,6 +42,13 @@ import androidx.compose.ui.unit.sp
 import de.hko.kochbuch.AppContainer
 import de.hko.kochbuch.domain.Ingredient
 import de.hko.kochbuch.domain.IngredientParser
+import de.hko.kochbuch.domain.Nutrition
+import de.hko.kochbuch.domain.formatNumber
+import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 
 /**
  * Kochmodus: Display bleibt an, große Schrift.
@@ -72,6 +79,9 @@ fun CookModeScreen(
     var activeStep by rememberSaveable { mutableIntStateOf(0) }
 
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    var trackPerServing by remember { mutableStateOf<Nutrition?>(null) }
 
     Scaffold(
         topBar = {
@@ -84,6 +94,16 @@ fun CookModeScreen(
                 },
                 actions = {
                     if (r != null) {
+                        IconButton(onClick = {
+                            scope.launch {
+                                val n = container.tracking.perServing(r)
+                                if (n == null) {
+                                    snackbar.showSnackbar("Keine Nährwerte – im Rezept unter „Nährwerte“ hinterlegen")
+                                } else {
+                                    trackPerServing = n
+                                }
+                            }
+                        }) { Icon(Icons.Default.LocalFireDepartment, "Gegessen – tracken") }
                         ServingsStepper(
                             servings = if (servings > 0) servings else r.servings,
                             label = r.servingsLabel,
@@ -94,6 +114,7 @@ fun CookModeScreen(
                 },
             )
         },
+        snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         if (r == null) {
             Box(Modifier.padding(padding))
@@ -137,6 +158,26 @@ fun CookModeScreen(
                 item { Spacer(Modifier.height(48.dp)) }
             }
         }
+    }
+
+    val perServing = trackPerServing
+    if (r != null && perServing != null) {
+        val current = if (servings > 0) servings else r.servings
+        val whole = perServing * current.toDouble()
+        TrackRecipeDialog(
+            title = r.title,
+            whole = whole,
+            servings = current,
+            servingsLabel = r.servingsLabel,
+            onDismiss = { trackPerServing = null },
+            onConfirm = { percent, day ->
+                trackPerServing = null
+                scope.launch {
+                    container.tracking.logRecipe(day, r, whole, percent)
+                    snackbar.showSnackbar("${formatNumber(whole.kcal * percent / 100)} kcal eingetragen (${dayLabel(day)})")
+                }
+            },
+        )
     }
 }
 

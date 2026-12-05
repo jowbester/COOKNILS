@@ -1,6 +1,8 @@
 package de.hko.kochbuch.importer
 
 import de.hko.kochbuch.data.RecipeDraft
+import de.hko.kochbuch.domain.Nutrition
+import de.hko.kochbuch.domain.NutritionText
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -50,6 +52,23 @@ object SchemaRecipe {
             imageUrl = image(obj["image"]),
             categoryNames = strings(obj["recipeCategory"]).flatMap { it.split(',') }
                 .map { it.trim() }.filter { it.isNotEmpty() },
+            nutrition = nutrition(obj["nutrition"]),
+        )
+    }
+
+    /** schema.org/NutritionInformation – Angaben gelten pro Portion. */
+    fun nutrition(e: JsonElement?): Nutrition? {
+        val o = when (e) {
+            is JsonObject -> e
+            is JsonArray -> e.firstOrNull() as? JsonObject
+            else -> null
+        } ?: return null
+        val kcal = NutritionText.value(text(o["calories"])) ?: return null
+        return Nutrition(
+            kcal = kcal,
+            protein = NutritionText.value(text(o["proteinContent"])) ?: 0.0,
+            carbs = NutritionText.value(text(o["carbohydrateContent"])) ?: 0.0,
+            fat = NutritionText.value(text(o["fatContent"])) ?: 0.0,
         )
     }
 

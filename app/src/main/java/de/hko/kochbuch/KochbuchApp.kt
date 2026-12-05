@@ -7,6 +7,8 @@ import de.hko.kochbuch.data.KochbuchDatabase
 import de.hko.kochbuch.data.RecipeDraft
 import de.hko.kochbuch.data.RecipeRepository
 import de.hko.kochbuch.data.Settings
+import de.hko.kochbuch.data.TrackingRepository
+import de.hko.kochbuch.importer.OpenFoodFacts
 import de.hko.kochbuch.importer.BackupManager
 import de.hko.kochbuch.importer.AiClient
 import de.hko.kochbuch.importer.BatchImporter
@@ -39,6 +41,11 @@ class AppContainer(app: Application) {
     val images = ImageStore(app, http)
     val repository = RecipeRepository(db, images)
     val settings = Settings(app)
+    val openFoodFacts = OpenFoodFacts(http)
+    val tracking = TrackingRepository(db, openFoodFacts)
+
+    /** Im Tracking gewählter Tag (LocalDate.toEpochDay) */
+    val trackingDay = MutableStateFlow(TrackingRepository.today())
     val ai = AiClient(app, http, settings)
     val webImporter = WebImporter(http, ai, WebViewFetcher(app))
     val ocr = OcrScanner(app)
@@ -47,7 +54,7 @@ class AppContainer(app: Application) {
     /** Läuft unabhängig von Bildschirmen (z. B. Sammel-Import) */
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     val batch = BatchImporter(appScope, repository, webImporter, pdfImporter)
-    val backup = BackupManager(app, repository)
+    val backup = BackupManager(app, repository, tracking, settings)
 
     /** Entwurf, der an den Editor übergeben wird (nach Import/Scan). */
     val pendingDraft = MutableStateFlow<RecipeDraft?>(null)

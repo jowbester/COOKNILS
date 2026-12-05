@@ -1,0 +1,479 @@
+package de.hko.kochbuch.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Restaurant
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import de.hko.kochbuch.AppContainer
+import de.hko.kochbuch.data.FoodEntity
+import de.hko.kochbuch.data.RecipeEntity
+import de.hko.kochbuch.domain.Nutrition
+import de.hko.kochbuch.domain.formatNumber
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/** Was mit dem gewählten Lebensmittel passieren soll. */
+data class FoodPickerConfig(
+    val title: String,
+    val confirmLabel: String,
+    val initialQuery: String = "",
+    /** Vorschlag für die Menge im Mengendialog (hängt z. B. von der Stückgröße ab) */
+    val suggestGrams: (FoodEntity) -> Double? = { null },
+    val amountHint: String? = null,
+    /** Schnelleintrag und Rezepte anbieten (nur beim Tagebuch) */
+    val forDiary: Boolean = false,
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun FoodPickerScreen(
+    container: AppContainer,
+    config: FoodPickerConfig,
+    onBack: () -> Unit,
+    onConfirm: suspend (FoodEntity, Double) -> Unit,
+    onQuick: suspend (String, Nutrition) -> Unit = { _, _ -> },
+    onRecipe: suspend (RecipeEntity, Nutrition, Double, Long) -> Unit = { _, _, _, _ -> },
+) {
+    val tracking = container.tracking
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    var query by rememberSaveable { mutableStateOf(config.initialQuery) }
+    var local by remember { mutableStateOf<List<FoodEntity>>(emptyList()) }
+    var online by remember { mutableStateOf<List<FoodEntity>>(emptyList()) }
+    var onlineQuery by remember { mutableStateOf("") }
+    var onlineLoading by remember { mutableStateOf(false) }
+    var onlineError by remember { mutableStateOf<String?>(null) }
+    val recentFlow = remember { tracking.observeRecentFoods() }
+    val recent by recentFlow.collectAsState(initial = emptyList())
+    val customFlow = remember { tracking.observeCustomFoods() }
+    val custom by customFlow.collectAsState(initial = emptyList())
+
+    var chosen by remember { mutableStateOf<FoodEntity?>(null) }
+    var scanning by remember { mutableStateOf(false) }
+    var lookingUp by remember { mutableStateOf(false) }
+    var editor by remember { mutableStateOf<Pair<FoodEntity?, String?>?>(null) }
+    var notFound by remember { mutableStateOf<String?>(null) }
+    var quick by remember { mutableStateOf(false) }
+    var recipePicker by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+
+    fun searchOnline(q: String) {
+        val clean = q.trim()
+        if (clean.length < 2 || clean == onlineQuery) return
+        onlineQuery = clean
+        onlineLoading = true
+        onlineError = null
+        scope.launch {
+            runCatching { tracking.searchOnline(clean) }
+                .onSuccess { if (onlineQuery == clean) online = it }
+                .onFailure {
+                    if (onlineQuery == clean) {
+                        online = emptyList()
+                        onlineError = it.message ?: "Keine Verbindung zu Open Food Facts"
+                    }
+                }
+            if (onlineQuery == clean) onlineLoading = false
+        }
+    }
+
+    // Eigene Lebensmittel sofort, Open Food Facts nach kurzer Tipp-Pause
+    LaunchedEffect(query) {
+        local = tracking.searchLocal(query)
+        if (query.trim().length >= 3) {
+            delay(900)
+            searchOnline(query)
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(config.title) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück") }
+                },
+            )
+        },
+        snackbarHost = { SnackbarHost(snackbar) },
+    ) { padding ->
+        Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                placeholder = { Text("Lebensmittel suchen") },
+                leadingIcon = { Icon(Icons.Default.Search, null) },
+                trailingIcon = {
+                    if (query.isNotEmpty()) {
+                        IconButton(onClick = { query = "" }) { Icon(Icons.Default.Clear, "Leeren") }
+                    }
+                },
+                singleLine = true,
+                shape = MaterialTheme.shapes.extraLarge,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { searchOnline(query) }),
+            )
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                item {
+                    AssistChip(
+                        onClick = { scanning = true },
+                        label = { Text("Barcode scannen") },
+                        leadingIcon = { Icon(Icons.Default.QrCodeScanner, null, Modifier.size(18.dp)) },
+                    )
+                }
+                item {
+                    AssistChip(
+                        onClick = { editor = Pair(null, null) },
+                        label = { Text("Eigenes anlegen") },
+                        leadingIcon = { Icon(Icons.Default.Add, null, Modifier.size(18.dp)) },
+                    )
+                }
+                if (config.forDiary) {
+                    item {
+                        AssistChip(
+                            onClick = { recipePicker = true },
+                            label = { Text("Rezept") },
+                            leadingIcon = { Icon(Icons.Default.Restaurant, null, Modifier.size(18.dp)) },
+                        )
+                    }
+                    item {
+                        AssistChip(
+                            onClick = { quick = true },
+                            label = { Text("Nur kcal") },
+                            leadingIcon = { Icon(Icons.Default.Bolt, null, Modifier.size(18.dp)) },
+                        )
+                    }
+                }
+            }
+            if (lookingUp || busy) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(20.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Text(if (lookingUp) "Barcode wird gesucht …" else "Wird gespeichert …")
+                }
+            }
+
+            LazyColumn(contentPadding = PaddingValues(bottom = 32.dp)) {
+                if (query.isBlank()) {
+                    if (recent.isNotEmpty()) {
+                        item { ListHeader("Zuletzt verwendet") }
+                        items(recent, key = { "r${it.id}" }) { FoodRow(it) { chosen = it } }
+                    }
+                    val customOnly = custom.filter { c -> recent.none { it.id == c.id } }
+                    if (customOnly.isNotEmpty()) {
+                        item { ListHeader("Eigene Lebensmittel") }
+                        items(customOnly, key = { "c${it.id}" }) { FoodRow(it) { chosen = it } }
+                    }
+                    if (recent.isEmpty() && custom.isEmpty()) {
+                        item {
+                            Text(
+                                "Suche ein Lebensmittel (z. B. „Haferflocken“) – gesucht wird in deinen eigenen " +
+                                    "Lebensmitteln und in der freien Datenbank Open Food Facts. Oder scanne den Barcode einer Packung.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(16.dp),
+                            )
+                        }
+                    }
+                } else {
+                    if (local.isNotEmpty()) {
+                        item { ListHeader("Eigene & gespeicherte") }
+                        items(local, key = { "l${it.id}" }) { FoodRow(it) { chosen = it } }
+                    }
+                    item {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f)) { ListHeader("Open Food Facts") }
+                            if (onlineLoading) {
+                                CircularProgressIndicator(Modifier.padding(end = 16.dp).size(18.dp), strokeWidth = 2.dp)
+                            } else if (query.trim() != onlineQuery) {
+                                TextButton(onClick = { searchOnline(query) }, modifier = Modifier.padding(end = 8.dp)) {
+                                    Text("Suchen")
+                                }
+                            }
+                        }
+                    }
+                    onlineError?.let { err ->
+                        item {
+                            Text(
+                                err, color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                            )
+                            TextButton(
+                                onClick = { onlineQuery = ""; searchOnline(query) },
+                                modifier = Modifier.padding(horizontal = 8.dp),
+                            ) { Text("Nochmal versuchen") }
+                        }
+                    }
+                    if (!onlineLoading && onlineError == null && online.isEmpty() && onlineQuery == query.trim()) {
+                        item {
+                            Text(
+                                "Nichts gefunden. Du kannst das Lebensmittel selbst anlegen.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                            )
+                        }
+                    }
+                    items(online, key = { "o${it.barcode}${it.name}" }) { FoodRow(it) { chosen = it } }
+                }
+            }
+        }
+    }
+
+    chosen?.let { food ->
+        AmountDialog(
+            food = food,
+            initialGrams = config.suggestGrams(food),
+            title = "Wie viel?",
+            confirmLabel = config.confirmLabel,
+            hint = config.amountHint,
+            onDismiss = { chosen = null },
+            onConfirm = { grams ->
+                chosen = null
+                busy = true
+                scope.launch {
+                    runCatching { onConfirm(food, grams) }
+                        .onFailure { snackbar.showSnackbar("Fehler: ${it.message}") }
+                    busy = false
+                }
+            },
+        )
+    }
+
+    if (scanning) {
+        BarcodeScannerDialog(
+            onDismiss = { scanning = false },
+            onResult = { code ->
+                scanning = false
+                lookingUp = true
+                scope.launch {
+                    val result = runCatching { tracking.findBarcode(code) }
+                    lookingUp = false
+                    result.onSuccess { food ->
+                        if (food != null) chosen = food else notFound = code
+                    }.onFailure {
+                        snackbar.showSnackbar("Suche fehlgeschlagen: ${it.message}")
+                        notFound = code
+                    }
+                }
+            },
+        )
+    }
+
+    notFound?.let { code ->
+        AlertDialog(
+            onDismissRequest = { notFound = null },
+            title = { Text("Produkt nicht gefunden") },
+            text = { Text("Barcode $code ist weder bei dir noch bei Open Food Facts bekannt. Selbst anlegen?") },
+            confirmButton = {
+                TextButton(onClick = { notFound = null; editor = Pair(null, code) }) { Text("Anlegen") }
+            },
+            dismissButton = { TextButton(onClick = { notFound = null }) { Text("Abbrechen") } },
+        )
+    }
+
+    editor?.let { (initial, barcode) ->
+        FoodEditorDialog(
+            initial = initial,
+            barcode = barcode,
+            initialName = if (barcode == null) query.trim() else "",
+            onDismiss = { editor = null },
+            onSave = { food ->
+                editor = null
+                scope.launch {
+                    val id = tracking.saveFood(food)
+                    chosen = food.copy(id = id)
+                }
+            },
+        )
+    }
+
+    if (quick) {
+        QuickEntryDialog(
+            onDismiss = { quick = false },
+            onSave = { name, n ->
+                quick = false
+                scope.launch { onQuick(name, n) }
+            },
+        )
+    }
+
+    if (recipePicker) {
+        RecipePickerDialog(
+            container = container,
+            onDismiss = { recipePicker = false },
+            onPicked = { recipe, perServing, percent, day ->
+                recipePicker = false
+                scope.launch { onRecipe(recipe, perServing, percent, day) }
+            },
+        )
+    }
+}
+
+@Composable
+private fun ListHeader(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp),
+    )
+}
+
+@Composable
+fun FoodRow(food: FoodEntity, trailing: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(food.name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val details = listOfNotNull(
+                food.brand.takeIf { it.isNotBlank() },
+                "${formatNumber(food.kcal100)} kcal/100 g",
+                food.servingGrams?.let { "Portion ${formatNumber(it)} g" },
+                if (food.isCustom) "eigenes" else null,
+            )
+            Text(
+                details.joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        trailing?.invoke()
+    }
+    HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.surfaceVariant)
+}
+
+/** Rezept auswählen und angeben, wie viel davon gegessen wurde. */
+@Composable
+fun RecipePickerDialog(
+    container: AppContainer,
+    onDismiss: () -> Unit,
+    onPicked: (RecipeEntity, Nutrition, Double, Long) -> Unit,
+) {
+    val recipesFlow = remember { container.repository.observeRecipes() }
+    val recipes by recipesFlow.collectAsState(initial = emptyList())
+    var filter by remember { mutableStateOf("") }
+    var selected by remember { mutableStateOf<Pair<RecipeEntity, Nutrition?>?>(null) }
+    val scope = rememberCoroutineScope()
+
+    val sel = selected
+    if (sel != null) {
+        val (recipe, perServing) = sel
+        if (perServing == null) {
+            AlertDialog(
+                onDismissRequest = { selected = null },
+                title = { Text("Keine Nährwerte") },
+                text = {
+                    Text(
+                        "„${recipe.title}“ hat noch keine Nährwerte. Trage sie beim Bearbeiten des Rezepts ein " +
+                            "oder ordne die Zutaten in der Rezeptansicht unter „Nährwerte“ Lebensmitteln zu.",
+                    )
+                },
+                confirmButton = { TextButton(onClick = { selected = null }) { Text("OK") } },
+            )
+        } else {
+            TrackRecipeDialog(
+                title = recipe.title,
+                whole = perServing * recipe.servings.toDouble(),
+                servings = recipe.servings,
+                servingsLabel = recipe.servingsLabel,
+                onDismiss = { selected = null },
+                onConfirm = { percent, day -> onPicked(recipe, perServing * recipe.servings.toDouble(), percent, day) },
+            )
+        }
+        return
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Rezept wählen") },
+        text = {
+            Column {
+                OutlinedTextField(
+                    filter, { filter = it }, singleLine = true, placeholder = { Text("Suchen") },
+                    leadingIcon = { Icon(Icons.Default.Search, null) }, modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+                val list = recipes.filter { filter.isBlank() || it.recipe.title.contains(filter.trim(), ignoreCase = true) }
+                LazyColumn(Modifier.heightIn(max = 400.dp)) {
+                    items(list, key = { it.recipe.id }) { r ->
+                        Text(
+                            r.recipe.title,
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier.fillMaxWidth()
+                                .clickable {
+                                    scope.launch {
+                                        selected = r.recipe to container.tracking.perServing(r.recipe)
+                                    }
+                                }
+                                .padding(vertical = 10.dp),
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Abbrechen") } },
+    )
+}

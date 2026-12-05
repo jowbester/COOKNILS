@@ -69,6 +69,8 @@ import coil.compose.AsyncImage
 import de.hko.kochbuch.AppContainer
 import de.hko.kochbuch.data.RecipeDraft
 import de.hko.kochbuch.data.toDraft
+import de.hko.kochbuch.domain.Nutrition
+import de.hko.kochbuch.domain.parseDecimal
 import de.hko.kochbuch.util.Links
 import kotlinx.coroutines.launch
 import java.io.File
@@ -109,6 +111,10 @@ fun EditRecipeScreen(
     var notes by remember { mutableStateOf("") }
     var sourceUrl by remember { mutableStateOf("") }
     var selectedCategories by remember { mutableStateOf(setOf<Long>()) }
+    var kcal by remember { mutableStateOf("") }
+    var protein by remember { mutableStateOf("") }
+    var carbs by remember { mutableStateOf("") }
+    var fat by remember { mutableStateOf("") }
 
     // Bild: genau eins davon ist gesetzt (oder keins)
     var imageUri by remember { mutableStateOf<Uri?>(null) }
@@ -141,6 +147,10 @@ fun EditRecipeScreen(
         stepsText = draft.steps.joinToString("\n\n")
         notes = draft.notes
         sourceUrl = draft.sourceUrl.orEmpty()
+        kcal = draft.nutrition?.kcal.inputText()
+        protein = draft.nutrition?.protein.inputText()
+        carbs = draft.nutrition?.carbs.inputText()
+        fat = draft.nutrition?.fat.inputText()
         imageUri = draft.imageUri
         imageUrl = draft.imageUrl
         imageFile = draft.imageFile
@@ -174,6 +184,9 @@ fun EditRecipeScreen(
                 imageUri = imageUri,
                 imageUrl = imageUrl,
                 imageFile = imageFile,
+                nutrition = parseDecimal(kcal)?.let {
+                    Nutrition(it, parseDecimal(protein) ?: 0.0, parseDecimal(carbs) ?: 0.0, parseDecimal(fat) ?: 0.0)
+                },
             )
             val id = runCatching { container.repository.saveDraft(draft, selectedCategories) }
             saving = false
@@ -187,11 +200,8 @@ fun EditRecipeScreen(
             imageUri = uri; imageUrl = null; dirty = true
         }
     }
-    var cameraTarget by remember { mutableStateOf<Uri?>(null) }
-    val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        if (ok && cameraTarget != null) {
-            imageUri = cameraTarget; imageUrl = null; dirty = true
-        }
+    val takePhoto = rememberCameraCapture { uri ->
+        imageUri = uri; imageUrl = null; dirty = true
     }
 
     BackHandler(enabled = dirty && !saving) { confirmDiscard = true }
@@ -257,11 +267,7 @@ fun EditRecipeScreen(
                 }) {
                     Icon(Icons.Default.Image, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Galerie")
                 }
-                OutlinedButton(onClick = {
-                    val uri = newCameraUri(context)
-                    cameraTarget = uri
-                    takePhoto.launch(uri)
-                }) {
+                OutlinedButton(onClick = { takePhoto() }) {
                     Icon(Icons.Default.PhotoCamera, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Kamera")
                 }
                 if (imageModel != null) {
@@ -342,6 +348,21 @@ fun EditRecipeScreen(
                     label = { Text("Kochen") }, singleLine = true)
                 OutlinedTextField(totalTime, { totalTime = it; dirty = true }, Modifier.weight(1f),
                     label = { Text("Gesamt") }, singleLine = true)
+            }
+
+            Text("Nährwerte pro Portion (optional)", style = MaterialTheme.typography.titleSmall)
+            Text(
+                "z. B. aus dem Kochbuch. Alternativ in der Rezeptansicht die Zutaten Lebensmitteln zuordnen.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DecimalField(kcal, { kcal = it; dirty = true }, "kcal", Modifier.weight(1f))
+                DecimalField(protein, { protein = it; dirty = true }, "Eiweiß", Modifier.weight(1f), "g")
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DecimalField(carbs, { carbs = it; dirty = true }, "Kohlenh.", Modifier.weight(1f), "g")
+                DecimalField(fat, { fat = it; dirty = true }, "Fett", Modifier.weight(1f), "g")
             }
 
             OutlinedTextField(

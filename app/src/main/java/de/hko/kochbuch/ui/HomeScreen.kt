@@ -89,6 +89,7 @@ fun HomeScreen(
     onPlan: () -> Unit,
     onBatch: () -> Unit,
     onPdf: () -> Unit,
+    onTab: (MainTab) -> Unit,
 ) {
     val recipesFlow = remember { container.repository.observeRecipes() }
     val categoriesFlow = remember { container.repository.observeCategories() }
@@ -141,6 +142,7 @@ fun HomeScreen(
                 },
             )
         },
+        bottomBar = { MainTabsBar(MainTab.RECIPES, onTab) },
         floatingActionButton = {
             Box {
                 ExtendedFloatingActionButton(

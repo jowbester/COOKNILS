@@ -230,13 +230,9 @@ fun ScanScreen(
         addPhotos(uris)
         error = null
     }
-    var cameraTarget by remember { mutableStateOf<Uri?>(null) }
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        val target = cameraTarget
-        if (ok && target != null) {
-            addPhotos(listOf(target))
-            cropIndex = photos.lastIndex // direkt zuschneiden anbieten
-        }
+    val camera = rememberCameraCapture { target ->
+        addPhotos(listOf(target))
+        cropIndex = photos.lastIndex // direkt zuschneiden anbieten
         error = null
     }
 
@@ -312,11 +308,7 @@ fun ScanScreen(
                 style = MaterialTheme.typography.bodyMedium,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalButton(onClick = {
-                    val uri = newCameraUri(context)
-                    cameraTarget = uri
-                    camera.launch(uri)
-                }, modifier = Modifier.weight(1f)) {
+                FilledTonalButton(onClick = { camera() }, modifier = Modifier.weight(1f)) {
                     Icon(Icons.Default.PhotoCamera, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
                     Text(if (photos.isEmpty()) "Kamera" else "Noch ein Foto")
                 }

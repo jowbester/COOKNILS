@@ -7,7 +7,9 @@ import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Build
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import de.hko.kochbuch.domain.NutritionGoal
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -44,6 +46,8 @@ data class RecipeDraft(
     val categoryNames: List<String> = emptyList(),
     val favorite: Boolean = false,
     val createdAt: Long? = null,
+    /** Nährwerte pro Portion (aus Import oder selbst eingetragen) */
+    val nutrition: de.hko.kochbuch.domain.Nutrition? = null,
 )
 
 fun RecipeWithCategories.toDraft() = RecipeDraft(
@@ -63,6 +67,7 @@ fun RecipeWithCategories.toDraft() = RecipeDraft(
     categoryNames = categories.map { it.name },
     favorite = recipe.favorite,
     createdAt = recipe.createdAt,
+    nutrition = recipe.statedNutrition,
 )
 
 /** Speichert Rezeptbilder verkleinert im App-Ordner. */
@@ -168,6 +173,30 @@ class Settings(private val context: Context) {
 
     suspend fun aiNow() = ai.first()
 
+    private val keyGoalKcal = intPreferencesKey("goal_kcal")
+    private val keyGoalProtein = intPreferencesKey("goal_protein_pct")
+    private val keyGoalCarbs = intPreferencesKey("goal_carbs_pct")
+    private val keyGoalFat = intPreferencesKey("goal_fat_pct")
+
+    val goal: Flow<NutritionGoal> = context.settingsStore.data.map {
+        val d = NutritionGoal()
+        NutritionGoal(
+            kcal = it[keyGoalKcal] ?: d.kcal,
+            proteinPct = it[keyGoalProtein] ?: d.proteinPct,
+            carbsPct = it[keyGoalCarbs] ?: d.carbsPct,
+            fatPct = it[keyGoalFat] ?: d.fatPct,
+        )
+    }
+
+    suspend fun setGoal(goal: NutritionGoal) {
+        context.settingsStore.edit {
+            it[keyGoalKcal] = goal.kcal
+            it[keyGoalProtein] = goal.proteinPct
+            it[keyGoalCarbs] = goal.carbsPct
+            it[keyGoalFat] = goal.fatPct
+        }
+    }
+
     suspend fun setAi(config: AiConfig) {
         context.settingsStore.edit {
             it[keyProvider] = config.provider.id
@@ -226,6 +255,11 @@ class RecipeRepository(
             favorite = draft.favorite,
             createdAt = old?.createdAt ?: draft.createdAt ?: now,
             updatedAt = now,
+            kcal = draft.nutrition?.kcal,
+            protein = draft.nutrition?.protein,
+            carbs = draft.nutrition?.carbs,
+            fat = draft.nutrition?.fat,
+            preferStatedNutrition = old?.preferStatedNutrition ?: false,
         )
         recipes.save(entity, categoryIds)
         return id

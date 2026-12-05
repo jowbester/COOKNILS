@@ -3,7 +3,19 @@ package de.hko.kochbuch.importer
 import android.content.Context
 import android.net.Uri
 import de.hko.kochbuch.data.RecipeEntity
+import de.hko.kochbuch.data.FoodEntity
+import de.hko.kochbuch.data.IngredientFood
+import de.hko.kochbuch.data.LogEntry
 import de.hko.kochbuch.data.RecipeRepository
+import de.hko.kochbuch.data.Settings
+import de.hko.kochbuch.data.TrackingRepository
+import de.hko.kochbuch.domain.NutritionGoal
+import de.hko.kochbuch.domain.formatNumber
+import kotlinx.coroutines.flow.first
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -33,10 +45,13 @@ import java.util.zip.ZipOutputStream
  * Sicherung als ZIP:
  *   recipes.json  – alle Rezepte im schema.org/Recipe-Format (+ App-eigene Zusatzfelder)
  *   images/…      – die Rezeptfotos
+ *   Tracking (Ziele, Lebensmittel, Tagebuch, Zutat-Zuordnungen) steht unter "tracking" in recipes.json
  */
 class BackupManager(
     private val context: Context,
     private val repository: RecipeRepository,
+    private val tracking: TrackingRepository,
+    private val settings: Settings,
 ) {
     private val json = Json { prettyPrint = true; ignoreUnknownKeys = true }
 
@@ -46,6 +61,10 @@ class BackupManager(
         val recipes = repository.getAllRecipes()
         val categories = repository.getCategories()
         val plan = repository.getPlan()
+        val foods = tracking.getAllFoods()
+        val logEntries = tracking.getAllLogEntries()
+        val links = tracking.getAllIngredientFoods()
+        val goal = settings.goal.first()
         val iso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.ROOT)
 
         val root = buildJsonObject {
@@ -58,6 +77,59 @@ class BackupManager(
                     addJsonObject {
                         p.entry.recipeId?.let { put("recipeId", it) }
                         put("note", p.entry.note)
+                    }
+                }
+            }
+            putJsonObject("tracking") {
+                putJsonObject("goal") {
+                    put("kcal", goal.kcal)
+                    put("proteinPct", goal.proteinPct)
+                    put("carbsPct", goal.carbsPct)
+                    put("fatPct", goal.fatPct)
+                }
+                putJsonArray("foods") {
+                    foods.forEach { f ->
+                        addJsonObject {
+                            put("id", f.id)
+                            put("name", f.name)
+                            put("brand", f.brand)
+                            f.barcode?.let { put("barcode", it) }
+                            put("source", f.source)
+                            put("kcal100", f.kcal100)
+                            put("protein100", f.protein100)
+                            put("carbs100", f.carbs100)
+                            put("fat100", f.fat100)
+                            f.servingGrams?.let { put("servingGrams", it) }
+                            put("lastUsed", f.lastUsed)
+                            put("createdAt", f.createdAt)
+                        }
+                    }
+                }
+                putJsonArray("log") {
+                    logEntries.forEach { e ->
+                        addJsonObject {
+                            put("date", LocalDate.ofEpochDay(e.day).toString())
+                            put("time", e.time)
+                            put("name", e.name)
+                            put("amount", e.amount)
+                            put("amountUnit", e.amountUnit)
+                            put("kcal", e.kcal)
+                            put("protein", e.protein)
+                            put("carbs", e.carbs)
+                            put("fat", e.fat)
+                            e.foodId?.let { put("foodId", it) }
+                            e.recipeId?.let { put("recipeId", it) }
+                        }
+                    }
+                }
+                putJsonArray("ingredientFoods") {
+                    links.forEach { l ->
+                        addJsonObject {
+                            put("recipeId", l.recipeId)
+                            put("ingredientKey", l.ingredientKey)
+                            put("foodId", l.foodId)
+                            put("gramsPerUnit", l.gramsPerUnit)
+                        }
                     }
                 }
             }
@@ -86,6 +158,15 @@ class BackupManager(
                         putJsonArray("recipeCategory") { rc.categories.forEach { add(kotlinx.serialization.json.JsonPrimitive(it.name)) } }
                         r.sourceUrl?.let { put("url", it) }
                         r.imageFile?.let { put("image", "images/$it") }
+                        r.kcal?.let { kcal ->
+                            putJsonObject("nutrition") {
+                                put("@type", "NutritionInformation")
+                                put("calories", "${formatNumber(kcal, 1).replace(',', '.')} kcal")
+                                r.protein?.let { put("proteinContent", "${formatNumber(it, 1).replace(',', '.')} g") }
+                                r.carbs?.let { put("carbohydrateContent", "${formatNumber(it, 1).replace(',', '.')} g") }
+                                r.fat?.let { put("fatContent", "${formatNumber(it, 1).replace(',', '.')} g") }
+                            }
+                        }
                         put("dateCreated", iso.format(Date(r.createdAt)))
                         put("dateModified", iso.format(Date(r.updatedAt)))
                         putJsonObject("x_kochbuch") {
@@ -95,6 +176,7 @@ class BackupManager(
                             put("favorite", r.favorite)
                             put("createdAt", r.createdAt)
                             put("updatedAt", r.updatedAt)
+                            put("preferStatedNutrition", r.preferStatedNutrition)
                         }
                     }
                 }
@@ -182,6 +264,11 @@ class BackupManager(
                 favorite = extra?.get("favorite")?.jsonPrimitive?.booleanOrNull ?: false,
                 createdAt = extra?.get("createdAt")?.jsonPrimitive?.longOrNull ?: System.currentTimeMillis(),
                 updatedAt = updatedAt,
+                kcal = draft.nutrition?.kcal,
+                protein = draft.nutrition?.protein,
+                carbs = draft.nutrition?.carbs,
+                fat = draft.nutrition?.fat,
+                preferStatedNutrition = extra?.get("preferStatedNutrition")?.jsonPrimitive?.booleanOrNull ?: false,
             )
             val categoryIds = SchemaRecipe.strings(obj["recipeCategory"])
                 .map { repository.addCategory(it) }.toSet()
@@ -204,7 +291,88 @@ class BackupManager(
             }
         }
 
+        (root["tracking"] as? JsonObject)?.let { importTracking(it) }
+
         ImportResult(added, updated, skipped)
+    }
+
+    private suspend fun importTracking(t: JsonObject) {
+        fun JsonObject.d(k: String) = (this[k] as? JsonPrimitive)?.doubleOrNull
+        fun JsonObject.s(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull
+        fun JsonObject.l(k: String) = (this[k] as? JsonPrimitive)?.longOrNull
+
+        (t["goal"] as? JsonObject)?.let { g ->
+            val d = NutritionGoal()
+            settings.setGoal(
+                NutritionGoal(
+                    kcal = g.d("kcal")?.toInt() ?: d.kcal,
+                    proteinPct = g.d("proteinPct")?.toInt() ?: d.proteinPct,
+                    carbsPct = g.d("carbsPct")?.toInt() ?: d.carbsPct,
+                    fatPct = g.d("fatPct")?.toInt() ?: d.fatPct,
+                ),
+            )
+        }
+
+        // Lebensmittel: gleiche (Name, Marke, Barcode) nicht doppelt anlegen; alte -> neue IDs merken
+        val existing = tracking.getAllFoods()
+        val idMap = mutableMapOf<Long, Long>()
+        (t["foods"] as? JsonArray)?.forEach { el ->
+            val o = el as? JsonObject ?: return@forEach
+            val name = o.s("name") ?: return@forEach
+            val food = FoodEntity(
+                name = name,
+                brand = o.s("brand").orEmpty(),
+                barcode = o.s("barcode"),
+                source = o.s("source") ?: FoodEntity.SOURCE_CUSTOM,
+                kcal100 = o.d("kcal100") ?: 0.0,
+                protein100 = o.d("protein100") ?: 0.0,
+                carbs100 = o.d("carbs100") ?: 0.0,
+                fat100 = o.d("fat100") ?: 0.0,
+                servingGrams = o.d("servingGrams"),
+                lastUsed = o.l("lastUsed") ?: 0,
+                createdAt = o.l("createdAt") ?: System.currentTimeMillis(),
+            )
+            val same = existing.firstOrNull {
+                it.name == food.name && it.brand == food.brand && it.barcode == food.barcode && it.source == food.source
+            }
+            val newId = same?.id ?: tracking.saveFood(food)
+            o.l("id")?.let { idMap[it] = newId }
+        }
+
+        (t["log"] as? JsonArray)?.forEach { el ->
+            val o = el as? JsonObject ?: return@forEach
+            val day = runCatching { LocalDate.parse(o.s("date")).toEpochDay() }.getOrNull() ?: return@forEach
+            tracking.importEntry(
+                LogEntry(
+                    day = day,
+                    time = o.l("time") ?: 0,
+                    name = o.s("name") ?: return@forEach,
+                    amount = o.d("amount") ?: 1.0,
+                    amountUnit = o.s("amountUnit").orEmpty(),
+                    kcal = o.d("kcal") ?: 0.0,
+                    protein = o.d("protein") ?: 0.0,
+                    carbs = o.d("carbs") ?: 0.0,
+                    fat = o.d("fat") ?: 0.0,
+                    foodId = o.l("foodId")?.let { idMap[it] },
+                    recipeId = o.s("recipeId")?.takeIf { repository.getRecipe(it) != null },
+                ),
+            )
+        }
+
+        (t["ingredientFoods"] as? JsonArray)?.forEach { el ->
+            val o = el as? JsonObject ?: return@forEach
+            val recipeId = o.s("recipeId") ?: return@forEach
+            val foodId = o.l("foodId")?.let { idMap[it] } ?: return@forEach
+            if (repository.getRecipe(recipeId) == null) return@forEach
+            tracking.putIngredientLink(
+                IngredientFood(
+                    recipeId = recipeId,
+                    ingredientKey = o.s("ingredientKey") ?: return@forEach,
+                    foodId = foodId,
+                    gramsPerUnit = o.d("gramsPerUnit") ?: return@forEach,
+                ),
+            )
+        }
     }
 
     companion object {

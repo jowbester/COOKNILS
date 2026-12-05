@@ -34,6 +34,8 @@ object OcrRecipeParser {
         val prepTime: String = "",
         val cookTime: String = "",
         val totalTime: String = "",
+        /** Nährwerte pro Portion, falls im Text angegeben */
+        val nutrition: Nutrition? = null,
     )
 
     private enum class Section { INTRO, INGREDIENTS, STEPS, NOTES, IGNORE }
@@ -149,6 +151,7 @@ object OcrRecipeParser {
             prepTime = prep,
             cookTime = cook,
             totalTime = total,
+            nutrition = NutritionText.find(input.joinToString("\n") { it.text }),
         )
     }
 

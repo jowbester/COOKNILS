@@ -102,6 +102,13 @@ dependencies {
     // Texterkennung auf dem Gerät (Modell ist in der App enthalten, offline)
     implementation("com.google.mlkit:text-recognition:16.0.1")
 
+    // Barcode-Scanner für Lebensmittel (Modell in der App enthalten, offline) + Kamera-Vorschau
+    implementation("com.google.mlkit:barcode-scanning:17.3.0")
+    val camerax = "1.4.1"
+    implementation("androidx.camera:camera-camera2:$camerax")
+    implementation("androidx.camera:camera-lifecycle:$camerax")
+    implementation("androidx.camera:camera-view:$camerax")
+
     // Text und Bilder aus PDF-Dateien lesen
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
 

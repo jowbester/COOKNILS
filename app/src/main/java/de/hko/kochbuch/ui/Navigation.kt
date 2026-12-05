@@ -7,6 +7,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import de.hko.kochbuch.domain.IngredientParser
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -38,12 +40,35 @@ object Routes {
     fun importUrl(url: String = "") = "import?url=${Uri.encode(url)}"
 
     const val NEW = "new"
+
+    const val TRACKING = "tracking"
+    const val TRACK_ADD = "tracking/add"
+    const val GOALS = "tracking/goals"
+    const val HISTORY = "tracking/history"
+    const val FOODS = "tracking/foods"
+    const val RECIPE_NUTRITION = "nutrition/{id}"
+    const val INGREDIENT_PICK = "nutrition/{id}/pick/{index}"
+    fun recipeNutrition(id: String) = "nutrition/$id"
+    fun ingredientPick(id: String, index: Int) = "nutrition/$id/pick/$index"
 }
+
+/** Suchbegriff aus einer Zutat: "Zwiebel(n), gewürfelt" -> "Zwiebel" */
+private fun searchTerm(ing: de.hko.kochbuch.domain.Ingredient): String =
+    ing.name.substringBefore(',').replace(Regex("\\(.*?\\)"), "").replace(Regex("\\s+"), " ").trim()
 
 @Composable
 fun AppNavigation(container: AppContainer) {
     val nav = rememberNavController()
     val incoming by container.incoming.collectAsState()
+    val onTab: (MainTab) -> Unit = { tab ->
+        when (tab) {
+            MainTab.TRACKING -> nav.navigate(Routes.TRACKING) {
+                popUpTo(Routes.HOME)
+                launchSingleTop = true
+            }
+            MainTab.RECIPES -> if (!nav.popBackStack(Routes.HOME, inclusive = false)) nav.navigate(Routes.HOME)
+        }
+    }
 
     // Geteilte Links/Fotos aus anderen Apps
     LaunchedEffect(incoming) {
@@ -88,7 +113,102 @@ fun AppNavigation(container: AppContainer) {
                 onPlan = { nav.navigate(Routes.PLAN) },
                 onBatch = { nav.navigate(Routes.batch()) },
                 onPdf = { nav.navigate(Routes.batch(pickPdf = true)) },
+                onTab = onTab,
             )
+        }
+        composable(Routes.TRACKING) {
+            TrackingScreen(
+                container = container,
+                onTab = onTab,
+                onAdd = { nav.navigate(Routes.TRACK_ADD) },
+                onCalendar = { nav.navigate(Routes.HISTORY) },
+                onGoals = { nav.navigate(Routes.GOALS) },
+                onFoods = { nav.navigate(Routes.FOODS) },
+                onOpenRecipe = { nav.navigate(Routes.detail(it)) },
+            )
+        }
+        composable(Routes.TRACK_ADD) {
+            val day = container.trackingDay.value
+            FoodPickerScreen(
+                container = container,
+                config = FoodPickerConfig(
+                    title = "Hinzufügen – ${dayLabel(day)}",
+                    confirmLabel = "Eintragen",
+                    forDiary = true,
+                ),
+                onBack = { nav.popBackStack() },
+                onConfirm = { food, grams ->
+                    container.tracking.logFood(day, food, grams)
+                    nav.popBackStack()
+                },
+                onQuick = { name, n ->
+                    container.tracking.logQuick(day, name, n)
+                    nav.popBackStack()
+                },
+                onRecipe = { recipe, whole, percent, chosenDay ->
+                    container.tracking.logRecipe(chosenDay, recipe, whole, percent)
+                    container.trackingDay.value = chosenDay
+                    nav.popBackStack()
+                },
+            )
+        }
+        composable(Routes.GOALS) {
+            GoalsScreen(container = container, onBack = { nav.popBackStack() })
+        }
+        composable(Routes.HISTORY) {
+            HistoryScreen(
+                container = container,
+                onBack = { nav.popBackStack() },
+                onDay = { day ->
+                    container.trackingDay.value = day
+                    nav.popBackStack()
+                },
+            )
+        }
+        composable(Routes.FOODS) {
+            FoodsScreen(container = container, onBack = { nav.popBackStack() })
+        }
+        composable(
+            Routes.RECIPE_NUTRITION,
+            arguments = listOf(navArgument("id") { type = NavType.StringType }),
+        ) { entry ->
+            val id = entry.arguments?.getString("id").orEmpty()
+            IngredientNutritionScreen(
+                container = container,
+                recipeId = id,
+                onBack = { nav.popBackStack() },
+                onPick = { index -> nav.navigate(Routes.ingredientPick(id, index)) },
+            )
+        }
+        composable(
+            Routes.INGREDIENT_PICK,
+            arguments = listOf(
+                navArgument("id") { type = NavType.StringType },
+                navArgument("index") { type = NavType.IntType },
+            ),
+        ) { entry ->
+            val id = entry.arguments?.getString("id").orEmpty()
+            val index = entry.arguments?.getInt("index") ?: 0
+            val flow = remember(id) { container.repository.observeRecipe(id) }
+            val data by flow.collectAsState(initial = null)
+            val ing = data?.recipe?.ingredients?.let { IngredientParser.parseAll(it) }?.getOrNull(index)
+            if (ing != null) {
+                FoodPickerScreen(
+                    container = container,
+                    config = FoodPickerConfig(
+                        title = ing.raw,
+                        confirmLabel = "Zuordnen",
+                        initialQuery = searchTerm(ing),
+                        suggestGrams = { food -> suggestIngredientGrams(ing, food) },
+                        amountHint = "Laut Rezept: ${ing.raw}",
+                    ),
+                    onBack = { nav.popBackStack() },
+                    onConfirm = { food, grams ->
+                        container.tracking.linkIngredient(id, ing, food, grams)
+                        nav.popBackStack()
+                    },
+                )
+            }
         }
         composable(
             Routes.BATCH,
@@ -138,6 +258,7 @@ fun AppNavigation(container: AppContainer) {
                 onBack = { nav.popBackStack() },
                 onEdit = { nav.navigate(Routes.edit(id)) },
                 onCook = { servings -> nav.navigate(Routes.cook(id, servings)) },
+                onNutrition = { nav.navigate(Routes.recipeNutrition(id)) },
             )
         }
         composable(

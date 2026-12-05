@@ -88,6 +88,7 @@ fun RecipeDetailScreen(
     onBack: () -> Unit,
     onEdit: () -> Unit,
     onCook: (Int) -> Unit,
+    onNutrition: () -> Unit,
 ) {
     val flow = remember(recipeId) { container.repository.observeRecipe(recipeId) }
     val loaded by flow.collectAsState(initial = null)
@@ -261,6 +262,16 @@ fun RecipeDetailScreen(
                         StepRow(numbers[index], step)
                     }
                 }
+            }
+            item {
+                RecipeNutritionSection(
+                    container = container,
+                    recipe = r,
+                    ingredients = ingredients,
+                    servings = current,
+                    onManageIngredients = onNutrition,
+                    onTracked = { msg -> scope.launch { snackbar.showSnackbar(msg) } },
+                )
             }
             if (r.notes.isNotBlank()) {
                 item {
