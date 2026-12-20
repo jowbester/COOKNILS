@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -74,6 +75,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import de.hko.kochbuch.AppContainer
+import de.hko.kochbuch.importer.Importer
 import de.hko.kochbuch.util.Links
 import kotlinx.coroutines.launch
 
@@ -84,12 +86,35 @@ fun ImportUrlScreen(
     initialUrl: String,
     onBack: () -> Unit,
     onImported: () -> Unit,
+    onOpenExisting: (String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var url by remember { mutableStateOf(Links.extract(initialUrl) ?: initialUrl) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var duplicate by remember { mutableStateOf<Importer.Result?>(null) }
+
+    duplicate?.let { result ->
+        AlertDialog(
+            onDismissRequest = { duplicate = null },
+            title = { Text("Schon im Kochbuch") },
+            text = { Text("Ein Rezept mit diesem Link gibt es bereits.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    duplicate = null
+                    onOpenExisting(result.existingId!!)
+                }) { Text("Öffnen") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    duplicate = null
+                    container.pendingDraft.value = result.draft
+                    onImported()
+                }) { Text("Trotzdem neu anlegen") }
+            },
+        )
+    }
 
     fun pasteFromClipboard(): Boolean {
         val text = Links.clipboardText(context) ?: return false
@@ -102,13 +127,16 @@ fun ImportUrlScreen(
         if (url.isBlank() || busy) return
         busy = true
         error = null
-        scope.launch {
-            val categories = container.repository.getCategories().map { it.name }
-            runCatching { container.webImporter.import(url, categories) }
+        scope.launchSafe {
+            runCatching { container.importer.importUrl(url) }
                 .onSuccess {
-                    container.pendingDraft.value = it
                     busy = false
-                    onImported()
+                    if (it.existingId != null) {
+                        duplicate = it
+                    } else {
+                        container.pendingDraft.value = it.draft
+                        onImported()
+                    }
                 }
                 .onFailure {
                     busy = false
@@ -212,7 +240,7 @@ fun ScanScreen(
     var cropIndex by remember { mutableStateOf<Int?>(null) }
     var busy by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    val apiKey by container.settings.apiKey.collectAsState(initial = "")
+    val hasAiKey by container.settings.hasAiKey.collectAsState(initial = false)
 
     /** Fotos hinzufügen – ohne gewähltes Rezeptbild wird automatisch das erste Foto genommen. */
     fun addPhotos(uris: List<Uri>) {
@@ -255,11 +283,10 @@ fun ScanScreen(
         busy = if (useAi) "KI liest das Rezept …" else "Text wird erkannt …"
         error = null
         val cover = photos.getOrNull(coverIndex)?.uri
-        scope.launch {
+        scope.launchSafe {
             val result = runCatching {
                 if (useAi) {
-                    val categories = container.repository.getCategories().map { it.name }
-                    container.ai.recipeFromImages(textPhotos, categories)
+                    container.importer.importPhotosWithAi(textPhotos).draft
                 } else {
                     container.ocr.scan(textPhotos)
                 }
@@ -401,7 +428,7 @@ fun ScanScreen(
                         Icon(Icons.Default.DocumentScanner, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
                         Text("Auf dem Handy erkennen (kostenlos)")
                     }
-                    if (apiKey.isNotBlank()) {
+                    if (hasAiKey) {
                         OutlinedButton(onClick = { run(useAi = true) }, modifier = Modifier.fillMaxWidth()) {
                             Icon(Icons.Default.AutoAwesome, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
                             Text("Mit KI erkennen (genauer)")

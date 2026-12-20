@@ -50,6 +50,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,6 +63,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import de.hko.kochbuch.AppContainer
 import de.hko.kochbuch.util.Links
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
@@ -106,6 +108,7 @@ private const val COLLECT_JS = """
 @Composable
 fun BrowserImportScreen(container: AppContainer, startUrl: String, onBack: () -> Unit, onImportStarted: () -> Unit) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var webView by remember { mutableStateOf<WebView?>(null) }
     var address by remember { mutableStateOf(startUrl) }
     var currentUrl by remember { mutableStateOf(startUrl) }
@@ -287,10 +290,17 @@ fun BrowserImportScreen(container: AppContainer, startUrl: String, onBack: () ->
                     val urls = basket.filterIndexed { i, _ -> selected.getOrElse(i) { true } }.map { it.url }
                     showBasket = false
                     if (urls.isNotEmpty()) {
-                        if (container.batch.start(urls, emptyList(), useAi = false)) {
-                            onImportStarted()
-                        } else {
-                            Toast.makeText(context, "Es läuft noch ein Import – bitte kurz warten", Toast.LENGTH_LONG).show()
+                        scope.launchSafe {
+                            val started = runCatching { container.batch.start(urls, emptyList(), useAi = false) }
+                            started.onSuccess {
+                                if (it) {
+                                    onImportStarted()
+                                } else {
+                                    Toast.makeText(context, "Es läuft noch ein Import – bitte kurz warten", Toast.LENGTH_LONG).show()
+                                }
+                            }.onFailure {
+                                Toast.makeText(context, it.message ?: "Fehler", Toast.LENGTH_LONG).show()
+                            }
                         }
                     }
                 }) { Text("Importieren") }

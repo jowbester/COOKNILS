@@ -118,7 +118,7 @@ fun TrackingScreen(
     val total = remember(entries) { entries.fold(Nutrition.ZERO) { acc, e -> acc + e.nutrition } }
 
     fun delete(entry: LogEntry) {
-        scope.launch {
+        scope.launchSafe {
             tracking.deleteEntry(entry.id)
             val r = snackbar.showSnackbar("„${entry.name}“ gelöscht", actionLabel = "Rückgängig")
             if (r == SnackbarResult.ActionPerformed) tracking.restoreEntry(entry)
@@ -200,7 +200,7 @@ fun TrackingScreen(
         LogEntryDialog(
             entry = entry,
             onDismiss = { editing = null },
-            onSave = { amount -> editing = null; scope.launch { tracking.changeAmount(entry, amount) } },
+            onSave = { amount -> editing = null; scope.launchSafe { tracking.changeAmount(entry, amount) } },
             onDelete = { editing = null; delete(entry) },
             onOpenRecipe = entry.recipeId?.let { id -> { editing = null; onOpenRecipe(id) } },
         )
@@ -364,7 +364,7 @@ fun GoalsScreen(container: AppContainer, onBack: () -> Unit) {
                 actions = {
                     TextButton(
                         enabled = valid,
-                        onClick = { scope.launch { container.settings.setGoal(goal); onBack() } },
+                        onClick = { scope.launchSafe { container.settings.setGoal(goal); onBack() } },
                     ) {
                         Icon(Icons.Default.Check, null)
                         Spacer(Modifier.width(4.dp))
@@ -703,7 +703,7 @@ fun FoodsScreen(container: AppContainer, onBack: () -> Unit) {
                         f,
                         trailing = {
                             FavoriteButton(f.favorite) {
-                                scope.launch { container.tracking.setFavorite(f, !f.favorite) }
+                                scope.launchSafe { container.tracking.setFavorite(f, !f.favorite) }
                             }
                             IconButton(onClick = { confirmDelete = f }) { Icon(Icons.Default.Delete, "Löschen") }
                         },
@@ -719,7 +719,7 @@ fun FoodsScreen(container: AppContainer, onBack: () -> Unit) {
             onDismiss = { creating = false; editing = null },
             onSave = { food ->
                 creating = false; editing = null
-                scope.launch { container.tracking.saveFood(food) }
+                scope.launchSafe { container.tracking.saveFood(food) }
             },
         )
     }
@@ -733,7 +733,7 @@ fun FoodsScreen(container: AppContainer, onBack: () -> Unit) {
             confirmButton = {
                 TextButton(onClick = {
                     confirmDelete = null
-                    scope.launch { container.tracking.deleteFood(f.id) }
+                    scope.launchSafe { container.tracking.deleteFood(f.id) }
                 }) { Text("Löschen") }
             },
             dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Abbrechen") } },

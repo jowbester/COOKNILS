@@ -1,5 +1,6 @@
 package de.hko.kochbuch.ui
 
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -148,3 +149,29 @@ fun stepNumbers(steps: List<String>): List<Int> {
     var n = 0
     return steps.map { s -> if (s.endsWith(":") && s.length < 60) 0 else ++n }
 }
+
+/** Fehler aus Hintergrund-Aktionen (z. B. Server nicht erreichbar); die Navigation zeigt sie als Hinweis an. */
+object UiErrors {
+    private val _messages = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val messages: kotlinx.coroutines.flow.SharedFlow<String> = _messages
+
+    fun report(e: Throwable) {
+        android.util.Log.w("Kochbuch", "Aktion fehlgeschlagen", e)
+        _messages.tryEmit(e.message ?: e.javaClass.simpleName)
+    }
+}
+
+/**
+ * Wie launch, aber Fehler (z. B. keine Verbindung zum Server) lassen die App nicht abstürzen,
+ * sondern erscheinen als Hinweis.
+ */
+fun kotlinx.coroutines.CoroutineScope.launchSafe(block: suspend kotlinx.coroutines.CoroutineScope.() -> Unit) =
+    launch {
+        try {
+            block()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            UiErrors.report(e)
+        }
+    }

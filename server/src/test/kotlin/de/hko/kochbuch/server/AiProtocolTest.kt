@@ -1,8 +1,8 @@
-package de.hko.kochbuch
+package de.hko.kochbuch.server
 
-import de.hko.kochbuch.data.AiConfig
-import de.hko.kochbuch.data.AiProvider
-import de.hko.kochbuch.importer.AiProtocol
+import de.hko.kochbuch.server.importer.AiConfig
+import de.hko.kochbuch.server.importer.AiProtocol
+import de.hko.kochbuch.server.importer.AiProvider
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.int

@@ -1,6 +1,8 @@
 package de.hko.kochbuch.ui
 
 import android.net.Uri
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.runtime.Composable
@@ -8,6 +10,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import kotlinx.coroutines.delay
 import de.hko.kochbuch.domain.IngredientParser
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -87,6 +96,25 @@ fun AppNavigation(container: AppContainer) {
         container.incoming.value = null
     }
 
+    // Fehler aus Aktionen (z. B. Server nicht erreichbar) kurz anzeigen
+    val context = LocalContext.current
+    LaunchedEffect(Unit) {
+        UiErrors.messages.collect { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
+    }
+
+    // Hinweis, wenn der Server länger nicht erreichbar ist
+    val connected by container.live.connected.collectAsState()
+    var showOffline by remember { mutableStateOf(false) }
+    LaunchedEffect(connected) {
+        if (connected) {
+            showOffline = false
+        } else {
+            delay(5_000)
+            showOffline = true
+        }
+    }
+
+    Box(Modifier.fillMaxSize()) {
     NavHost(
         navController = nav,
         startDestination = Routes.HOME,
@@ -145,8 +173,8 @@ fun AppNavigation(container: AppContainer) {
                     container.tracking.logQuick(day, name, n)
                     nav.popBackStack()
                 },
-                onRecipe = { recipe, whole, percent, chosenDay ->
-                    container.tracking.logRecipe(chosenDay, recipe, whole, percent)
+                onRecipe = { recipe, _, percent, chosenDay ->
+                    container.tracking.logRecipe(chosenDay, recipe, percent, recipe.servings)
                     container.trackingDay.value = chosenDay
                     nav.popBackStack()
                 },
@@ -306,6 +334,9 @@ fun AppNavigation(container: AppContainer) {
                 initialUrl = entry.arguments?.getString("url").orEmpty(),
                 onBack = { nav.popBackStack() },
                 onImported = { nav.navigate(Routes.newFromDraft()) },
+                onOpenExisting = { id ->
+                    nav.navigate(Routes.detail(id)) { popUpTo(Routes.HOME) }
+                },
             )
         }
         composable(Routes.SCAN) {
@@ -328,5 +359,7 @@ fun AppNavigation(container: AppContainer) {
                 onManageCategories = { nav.navigate(Routes.CATEGORIES) },
             )
         }
+    }
+    if (showOffline) OfflineBanner(Modifier.align(Alignment.TopCenter))
     }
 }

@@ -121,7 +121,7 @@ fun FoodPickerScreen(
     }
 
     fun toggleFavorite(food: FoodEntity) {
-        scope.launch {
+        scope.launchSafe {
             runCatching {
                 val fav = favoriteOf(food)
                 if (fav != null) {
@@ -149,7 +149,7 @@ fun FoodPickerScreen(
         onlineQuery = clean
         onlineLoading = true
         onlineError = null
-        scope.launch {
+        scope.launchSafe {
             runCatching { tracking.searchOnline(clean) }
                 .onSuccess { if (onlineQuery == clean) online = it }
                 .onFailure {
@@ -165,7 +165,7 @@ fun FoodPickerScreen(
     // Eigene Lebensmittel sofort beim Tippen. Open Food Facts nur auf Enter/„Suchen“,
     // weil die Suche dort pro Minute stark begrenzt ist.
     LaunchedEffect(query) {
-        local = tracking.searchLocal(query)
+        local = runCatching { tracking.searchLocal(query) }.getOrDefault(emptyList())
     }
     // Beim Zuordnen einer Zutat direkt mit dem Zutatennamen suchen
     LaunchedEffect(Unit) {
@@ -340,7 +340,7 @@ fun FoodPickerScreen(
             onConfirm = { grams ->
                 chosen = null
                 busy = true
-                scope.launch {
+                scope.launchSafe {
                     runCatching { onConfirm(food, grams) }
                         .onFailure { snackbar.showSnackbar("Fehler: ${it.message}") }
                     busy = false
@@ -355,7 +355,7 @@ fun FoodPickerScreen(
             onResult = { code ->
                 scanning = false
                 lookingUp = true
-                scope.launch {
+                scope.launchSafe {
                     val result = runCatching { tracking.findBarcode(code) }
                     lookingUp = false
                     result.onSuccess { food ->
@@ -389,7 +389,7 @@ fun FoodPickerScreen(
             onDismiss = { editor = null },
             onSave = { food ->
                 editor = null
-                scope.launch {
+                scope.launchSafe {
                     val id = tracking.saveFood(food)
                     chosen = food.copy(id = id)
                 }
@@ -402,7 +402,7 @@ fun FoodPickerScreen(
             onDismiss = { quick = false },
             onSave = { name, n ->
                 quick = false
-                scope.launch { onQuick(name, n) }
+                scope.launchSafe { onQuick(name, n) }
             },
         )
     }
@@ -413,7 +413,7 @@ fun FoodPickerScreen(
             onDismiss = { recipePicker = false },
             onPicked = { recipe, perServing, percent, day ->
                 recipePicker = false
-                scope.launch { onRecipe(recipe, perServing, percent, day) }
+                scope.launchSafe { onRecipe(recipe, perServing, percent, day) }
             },
         )
     }
@@ -515,7 +515,7 @@ fun RecipePickerDialog(
                             style = MaterialTheme.typography.bodyLarge,
                             modifier = Modifier.fillMaxWidth()
                                 .clickable {
-                                    scope.launch {
+                                    scope.launchSafe {
                                         selected = r.recipe to container.tracking.perServing(r.recipe)
                                     }
                                 }
