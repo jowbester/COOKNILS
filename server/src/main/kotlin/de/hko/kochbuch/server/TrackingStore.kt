@@ -155,10 +155,10 @@ class TrackingStore(
         events.emit(Events.LOG, Events.FOODS, userId = userId)
     }
 
-    /** Anteil [percent] eines ganzen Rezepts (alle Portionen) eintragen. */
-    fun logRecipe(userId: Long, day: Long, recipe: Recipe, percent: Double) {
+    /** Anteil [percent] des ganzen gekochten Rezepts ([servings] Portionen) eintragen. */
+    fun logRecipe(userId: Long, day: Long, recipe: Recipe, percent: Double, servings: Int? = null) {
         val perServing = effectiveNutrition(recipe) ?: throw BadRequest("Für dieses Rezept sind keine Nährwerte bekannt")
-        val n = perServing * (recipe.servings.toDouble() * percent / 100.0)
+        val n = perServing * ((servings ?: recipe.servings).coerceAtLeast(1).toDouble() * percent / 100.0)
         db.tx {
             insertLog(userId, LogEntry(day = day, name = recipe.title, amount = percent, amountUnit = "%",
                 kcal = n.kcal, protein = n.protein, carbs = n.carbs, fat = n.fat, recipeId = recipe.id))
@@ -320,6 +320,8 @@ class TrackingStore(
                     link = link?.let { IngredientLink(it.food, it.gramsPerUnit) },
                     grams = grams,
                     nutrition = link?.let { Nutrition.per100(it.food.per100, grams ?: 0.0) },
+                    units = GramEstimator.units(ing),
+                    gramsPerUnit = GramEstimator.gramsPerUnit(ing),
                 )
             },
         )

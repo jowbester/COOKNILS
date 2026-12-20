@@ -205,7 +205,14 @@ data class DayTotal(val day: Long, val kcal: Double, val protein: Double, val ca
 data class LogFoodInput(val day: Long, val food: Food, val grams: Double)
 
 @Serializable
-data class LogRecipeInput(val day: Long, val recipeId: String, val percent: Double)
+data class LogRecipeInput(
+    val day: Long,
+    val recipeId: String,
+    /** Gegessener Anteil des ganzen Rezepts in % */
+    val percent: Double,
+    /** Für wie viele Portionen gekocht wurde (Standard: wie im Rezept) */
+    val servings: Int? = null,
+)
 
 @Serializable
 data class LogQuickInput(val day: Long, val name: String, val nutrition: Nutrition)
@@ -236,6 +243,10 @@ data class IngredientInfo(
     val grams: Double? = null,
     /** Nährwerte der Zutat in der Grundmenge */
     val nutrition: Nutrition? = null,
+    /** Menge, mit der Gramm pro Einheit multipliziert werden (für Vorschläge) */
+    val units: Double = 1.0,
+    /** Geschätzte Gramm pro Einheit; null bei Stück-Angaben (dann Portionsgröße des Lebensmittels nehmen) */
+    val gramsPerUnit: Double? = null,
 )
 
 @Serializable
