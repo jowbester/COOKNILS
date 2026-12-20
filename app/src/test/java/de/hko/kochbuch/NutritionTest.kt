@@ -9,10 +9,6 @@ import de.hko.kochbuch.domain.OcrRecipeParser
 import de.hko.kochbuch.domain.RecipeNutritionCalc
 import de.hko.kochbuch.domain.formatNumber
 import de.hko.kochbuch.domain.parseDecimal
-import de.hko.kochbuch.importer.OffParser
-import de.hko.kochbuch.importer.SchemaRecipe
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -67,17 +63,6 @@ class NutritionTest {
         assertEquals(25.73, NutritionText.value("25,73g")!!, 0.01)
         assertEquals(12.0, NutritionText.value("12")!!, 0.01)
         assertNull(NutritionText.value(""))
-    }
-
-    @Test
-    fun chefkochNutritionFromJsonLd() {
-        val json = """
-            {"@type":"Recipe","name":"Test","recipeIngredient":["500 g Mehl"],
-             "nutrition":{"@type":"NutritionInformation","servingSize":"1","calories":"601 kcal",
-              "proteinContent":"25,73g","fatContent":"32,1g","carbohydrateContent":"48,5g"}}
-        """.trimIndent()
-        val draft = SchemaRecipe.toDraft(Json.parseToJsonElement(json).jsonObject, null)
-        assertNutrition(Nutrition(601.0, 25.73, 48.5, 32.1), draft.nutrition)
     }
 
     @Test
@@ -149,36 +134,4 @@ class NutritionTest {
         assertNull(parseDecimal(""))
     }
 
-    @Test
-    fun openFoodFactsProduct() {
-        val json = """
-            {"code":"4000000000001","status":1,"product":{"code":"4000000000001",
-             "product_name":"Oat flakes","product_name_de":"Haferflocken","brands":"Kölln, Peter Kölln",
-             "serving_quantity":"40",
-             "nutriments":{"energy-kcal_100g":372,"proteins_100g":13.5,"carbohydrates_100g":58.7,"fat_100g":7}}}
-        """.trimIndent()
-        val food = OffParser.productResponse(Json.parseToJsonElement(json).jsonObject)
-        assertNotNull(food)
-        assertEquals("Haferflocken", food!!.name)
-        assertEquals("Kölln", food.brand)
-        assertEquals("4000000000001", food.barcode)
-        assertEquals(372.0, food.kcal100, 0.01)
-        assertEquals(13.5, food.protein100, 0.01)
-        assertEquals(40.0, food.servingGrams!!, 0.01)
-    }
-
-    @Test
-    fun openFoodFactsSearchSkipsProductsWithoutEnergy() {
-        val json = """
-            {"count":3,"products":[
-              {"code":"1","product_name":"Milch","nutriments":{"energy_100g":272,"fat_100g":3.5}},
-              {"code":"2","product_name":"Ohne Werte","nutriments":{}},
-              {"code":"3","product_name":"","nutriments":{"energy-kcal_100g":10}}
-            ]}
-        """.trimIndent()
-        val list = OffParser.searchResults(Json.parseToJsonElement(json).jsonObject)
-        assertEquals(1, list.size)
-        assertEquals(65.0, list[0].kcal100, 0.1) // 272 kJ
-        assertNull(OffParser.productResponse(Json.parseToJsonElement("""{"status":0}""").jsonObject))
-    }
 }

@@ -279,7 +279,7 @@ fun HomeScreen(
                             container, r,
                             planned = isPlanned,
                             onTogglePlan = {
-                                scope.launch {
+                                scope.launchSafe {
                                     if (isPlanned) container.repository.removeRecipeFromPlan(r.recipe.id)
                                     else container.repository.addToPlan(r.recipe.id)
                                 }
@@ -309,7 +309,7 @@ private fun RecipeCard(
         ) {
             if (r.imageFile != null) {
                 AsyncImage(
-                    model = container.images.file(r.imageFile),
+                    model = container.images.url(r.imageFile),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),

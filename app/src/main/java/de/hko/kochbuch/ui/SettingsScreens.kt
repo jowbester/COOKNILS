@@ -93,7 +93,7 @@ fun CategoriesScreen(container: AppContainer, onBack: () -> Unit) {
         val name = newName.trim()
         if (name.isEmpty()) return
         newName = ""
-        scope.launch { container.repository.addCategory(name) }
+        scope.launchSafe { container.repository.addCategory(name) }
     }
 
     Scaffold(
@@ -131,11 +131,11 @@ fun CategoriesScreen(container: AppContainer, onBack: () -> Unit) {
                     trailingContent = {
                         Row {
                             IconButton(
-                                onClick = { scope.launch { container.repository.moveCategory(c, -1) } },
+                                onClick = { scope.launchSafe { container.repository.moveCategory(c, -1) } },
                                 enabled = index > 0,
                             ) { Icon(Icons.Default.KeyboardArrowUp, "Nach oben") }
                             IconButton(
-                                onClick = { scope.launch { container.repository.moveCategory(c, 1) } },
+                                onClick = { scope.launchSafe { container.repository.moveCategory(c, 1) } },
                                 enabled = index < categories.lastIndex,
                             ) { Icon(Icons.Default.KeyboardArrowDown, "Nach unten") }
                             IconButton(onClick = { renaming = c }) { Icon(Icons.Default.Edit, "Umbenennen") }
@@ -156,7 +156,7 @@ fun CategoriesScreen(container: AppContainer, onBack: () -> Unit) {
             onDismiss = { renaming = null },
             onConfirm = { name ->
                 renaming = null
-                if (name.isNotBlank()) scope.launch { container.repository.renameCategory(c, name) }
+                if (name.isNotBlank()) scope.launchSafe { container.repository.renameCategory(c, name) }
             },
         )
     }
@@ -168,7 +168,7 @@ fun CategoriesScreen(container: AppContainer, onBack: () -> Unit) {
             confirmButton = {
                 TextButton(onClick = {
                     deleting = null
-                    scope.launch { container.repository.deleteCategory(c.id) }
+                    scope.launchSafe { container.repository.deleteCategory(c.id) }
                 }) { Text("Löschen") }
             },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Abbrechen") } },
@@ -210,11 +210,11 @@ fun SettingsScreen(
     ) { uri ->
         if (uri != null) {
             busy = true
-            scope.launch {
+            scope.launchSafe {
                 val result = runCatching { container.backup.export(uri) }
                 busy = false
                 snackbar.showSnackbar(
-                    result.fold({ "$it Rezepte gesichert" }, { "Export fehlgeschlagen: ${it.message}" }),
+                    result.fold({ "Sicherung gespeichert" }, { "Export fehlgeschlagen: ${it.message}" }),
                 )
             }
         }
@@ -222,12 +222,15 @@ fun SettingsScreen(
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             busy = true
-            scope.launch {
+            scope.launchSafe {
                 val result = runCatching { container.backup.import(uri) }
                 busy = false
                 snackbar.showSnackbar(
                     result.fold(
-                        { "${it.added} neu, ${it.updated} aktualisiert, ${it.skipped} unverändert" },
+                        {
+                            "${it.added} neu, ${it.updated} aktualisiert, ${it.skipped} unverändert" +
+                                if (it.logEntries > 0) ", ${it.logEntries} Tagebuch-Einträge" else ""
+                        },
                         { "Import fehlgeschlagen: ${it.message}" },
                     ),
                 )
@@ -250,6 +253,9 @@ fun SettingsScreen(
             Modifier.padding(padding).fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            AccountSection(container, onMessage = { scope.launchSafe { snackbar.showSnackbar(it) } })
+
+            HorizontalDivider()
             OutlinedButton(onClick = onManageCategories, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Default.Category, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
                 Text("Kategorien verwalten")
@@ -258,8 +264,8 @@ fun SettingsScreen(
             HorizontalDivider()
             Text("Sicherung", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Exportiert alle Rezepte mit Fotos als ZIP-Datei (Rezepte im schema.org-Format). " +
-                    "Speichere sie z. B. in der Cloud oder auf dem PC.",
+                "Exportiert alle Rezepte mit Fotos sowie deine Lebensmittel, Ziele und dein Tagebuch als ZIP-Datei. " +
+                    "„ZIP einlesen“ übernimmt auch Sicherungen der früheren Handy-Version.",
                 style = MaterialTheme.typography.bodySmall,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -296,7 +302,8 @@ fun SettingsScreen(
             Text(
                 "Mit einem eigenen API-Schlüssel liest die App fotografierte Rezepte deutlich genauer aus, " +
                     "auch Handschrift. Kostet je nach Modell etwa 0,1–3 Cent pro Scan. " +
-                    "Das Modell muss Bilder verstehen können. Der Schlüssel bleibt nur auf diesem Handy.",
+                    "Das Modell muss Bilder verstehen können. Der Schlüssel liegt auf deinem Kochbuch-Server " +
+                    "und gilt nur für dein Konto.",
                 style = MaterialTheme.typography.bodySmall,
             )
             Text("Anbieter", style = MaterialTheme.typography.labelLarge)
@@ -342,11 +349,15 @@ fun SettingsScreen(
                 label = { Text("API-Schlüssel") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
-                visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
-                supportingText = { Text("Erhältlich bei ${provider.keyHint}") },
+                visualTransformation = if (showKey || key.startsWith("…")) VisualTransformation.None else PasswordVisualTransformation(),
+                supportingText = {
+                    Text(if (key.startsWith("…")) "Gespeichert – zum Ändern neuen Schlüssel eintragen" else "Erhältlich bei ${provider.keyHint}")
+                },
                 trailingIcon = {
-                    IconButton(onClick = { showKey = !showKey }) {
-                        Icon(if (showKey) Icons.Default.VisibilityOff else Icons.Default.Visibility, "Anzeigen")
+                    if (!key.startsWith("…")) {
+                        IconButton(onClick = { showKey = !showKey }) {
+                            Icon(if (showKey) Icons.Default.VisibilityOff else Icons.Default.Visibility, "Anzeigen")
+                        }
                     }
                 },
             )
@@ -368,7 +379,7 @@ fun SettingsScreen(
             )
             Button(
                 onClick = {
-                    scope.launch {
+                    scope.launchSafe {
                         container.settings.setAi(currentAi.copy(model = model.ifBlank { provider.defaultModel }))
                         snackbar.showSnackbar("Gespeichert")
                     }

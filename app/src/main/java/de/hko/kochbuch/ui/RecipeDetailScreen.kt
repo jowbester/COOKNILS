@@ -126,7 +126,7 @@ fun RecipeDetailScreen(
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück") }
                 },
                 actions = {
-                    IconButton(onClick = { scope.launch { container.repository.setFavorite(r.id, !r.favorite) } }) {
+                    IconButton(onClick = { scope.launchSafe { container.repository.setFavorite(r.id, !r.favorite) } }) {
                         Icon(
                             if (r.favorite) Icons.Default.Star else Icons.Default.StarBorder,
                             "Favorit",
@@ -163,7 +163,7 @@ fun RecipeDetailScreen(
             if (r.imageFile != null) {
                 item {
                     AsyncImage(
-                        model = container.images.file(r.imageFile),
+                        model = container.images.url(r.imageFile),
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxWidth().aspectRatio(16f / 10f)
@@ -215,7 +215,7 @@ fun RecipeDetailScreen(
                             Text("Einkaufen")
                         }
                         val planClick = {
-                            scope.launch {
+                            scope.launchSafe {
                                 if (onPlan) {
                                     container.repository.removeRecipeFromPlan(r.id)
                                     snackbar.showSnackbar("Vom Wochenplan entfernt")
@@ -270,7 +270,7 @@ fun RecipeDetailScreen(
                     ingredients = ingredients,
                     servings = current,
                     onManageIngredients = onNutrition,
-                    onTracked = { msg -> scope.launch { snackbar.showSnackbar(msg) } },
+                    onTracked = { msg -> scope.launchSafe { snackbar.showSnackbar(msg) } },
                 )
             }
             if (r.notes.isNotBlank()) {
@@ -321,7 +321,7 @@ fun RecipeDetailScreen(
             confirmButton = {
                 TextButton(onClick = {
                     confirmDelete = false
-                    scope.launch {
+                    scope.launchSafe {
                         container.repository.deleteRecipe(r.id)
                         onBack()
                     }

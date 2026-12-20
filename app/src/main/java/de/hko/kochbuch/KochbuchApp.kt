@@ -2,26 +2,28 @@ package de.hko.kochbuch
 
 import android.app.Application
 import android.net.Uri
+import coil.ImageLoader
+import coil.ImageLoaderFactory
+import de.hko.kochbuch.data.Api
+import de.hko.kochbuch.data.Backup
 import de.hko.kochbuch.data.ImageStore
-import de.hko.kochbuch.data.KochbuchDatabase
+import de.hko.kochbuch.data.Live
 import de.hko.kochbuch.data.RecipeDraft
 import de.hko.kochbuch.data.RecipeRepository
+import de.hko.kochbuch.data.ServerSettings
 import de.hko.kochbuch.data.Settings
 import de.hko.kochbuch.data.TrackingRepository
-import de.hko.kochbuch.importer.OpenFoodFacts
-import de.hko.kochbuch.importer.BackupManager
-import de.hko.kochbuch.importer.AiClient
 import de.hko.kochbuch.importer.BatchImporter
+import de.hko.kochbuch.importer.Importer
 import de.hko.kochbuch.importer.OcrScanner
-import de.hko.kochbuch.importer.PdfImporter
-import de.hko.kochbuch.importer.WebImporter
 import de.hko.kochbuch.importer.WebViewFetcher
+import de.hko.kochbuch.ui.UiErrors
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
-import okhttp3.OkHttpClient
-import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.launch
 
 /** Etwas, das von außen in die App kommt (Teilen-Menü). */
 sealed interface Incoming {
@@ -31,30 +33,29 @@ sealed interface Incoming {
 }
 
 class AppContainer(app: Application) {
-    val http: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(120, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .build()
+    /** Läuft unabhängig von Bildschirmen */
+    val appScope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Main + CoroutineExceptionHandler { _, e -> UiErrors.report(e) },
+    )
 
-    val db = KochbuchDatabase.create(app)
-    val images = ImageStore(app, http)
-    val repository = RecipeRepository(db, images)
-    val settings = Settings(app)
-    val openFoodFacts = OpenFoodFacts(http)
-    val tracking = TrackingRepository(db, openFoodFacts)
+    /** Verbindung zum Kochbuch-Server; abgelaufene Anmeldung führt zurück zum Anmelde-Bildschirm. */
+    val api: Api = Api(onUnauthorized = { appScope.launch { server.clearToken() } })
+    val server = ServerSettings(app, api)
+    val live = Live(api, appScope)
+
+    val images = ImageStore(app, api)
+    val repository = RecipeRepository(api, live, images, appScope)
+    val settings = Settings(api, live)
+    val tracking = TrackingRepository(api, live)
 
     /** Im Tracking gewählter Tag (LocalDate.toEpochDay) */
     val trackingDay = MutableStateFlow(TrackingRepository.today())
-    val ai = AiClient(app, http, settings)
-    val webImporter = WebImporter(http, ai, WebViewFetcher(app))
-    val ocr = OcrScanner(app)
-    val pdfImporter = PdfImporter(app, ocr, ai)
 
-    /** Läuft unabhängig von Bildschirmen (z. B. Sammel-Import) */
-    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    val batch = BatchImporter(appScope, repository, webImporter, pdfImporter)
-    val backup = BackupManager(app, repository, tracking, settings)
+    /** Texterkennung auf dem Handy (kostenlos, offline) */
+    val ocr = OcrScanner(app)
+    val importer = Importer(app, api, WebViewFetcher(app))
+    val batch = BatchImporter(app, api, live, appScope)
+    val backup = Backup(app, api)
 
     /** Entwurf, der an den Editor übergeben wird (nach Import/Scan). */
     val pendingDraft = MutableStateFlow<RecipeDraft?>(null)
@@ -69,7 +70,7 @@ class AppContainer(app: Application) {
     val incoming = MutableStateFlow<Incoming?>(null)
 }
 
-class KochbuchApp : Application() {
+class KochbuchApp : Application(), ImageLoaderFactory {
     lateinit var container: AppContainer
         private set
 
@@ -77,4 +78,11 @@ class KochbuchApp : Application() {
         super.onCreate()
         container = AppContainer(this)
     }
+
+    /** Rezeptbilder kommen vom Server: über denselben HTTP-Client (mit Anmelde-Token) laden. */
+    override fun newImageLoader(): ImageLoader =
+        ImageLoader.Builder(this)
+            .okHttpClient { container.api.http }
+            .crossfade(true)
+            .build()
 }

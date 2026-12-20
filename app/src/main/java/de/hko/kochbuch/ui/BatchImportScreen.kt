@@ -57,6 +57,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import de.hko.kochbuch.data.ImageStore
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
 import de.hko.kochbuch.AppContainer
 import de.hko.kochbuch.importer.BatchImporter.Status
 import de.hko.kochbuch.util.Links
@@ -76,7 +79,9 @@ fun BatchImportScreen(
     val batch = container.batch
     val items by batch.items.collectAsState()
     val running by batch.running.collectAsState()
-    val apiKey by container.settings.apiKey.collectAsState(initial = "")
+    val hasAiKey by container.settings.hasAiKey.collectAsState(initial = false)
+    val scope = rememberCoroutineScope()
+    var startError by remember { mutableStateOf<String?>(null) }
 
     var linksText by remember { mutableStateOf("") }
     val pdfs = remember { mutableStateListOf<Pair<Uri, String>>() }
@@ -85,7 +90,7 @@ fun BatchImportScreen(
     val pickPdfs = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         uris.forEach { uri ->
             if (pdfs.none { it.first == uri }) {
-                pdfs += uri to (container.pdfImporter.fileName(uri) ?: "PDF")
+                pdfs += uri to (ImageStore.fileName(context, uri) ?: "PDF")
             }
         }
     }
@@ -96,7 +101,7 @@ fun BatchImportScreen(
         container.pendingBatchPdfs.value = emptyList()
         if (pending.isNotEmpty()) {
             batch.clear()
-            pending.forEach { pdfs += it to (container.pdfImporter.fileName(it) ?: "PDF") }
+            pending.forEach { pdfs += it to (ImageStore.fileName(context, it) ?: "PDF") }
         } else if (pickPdfOnStart && !pickedOnStart && !running) {
             pickedOnStart = true
             batch.clear()
@@ -181,16 +186,16 @@ fun BatchImportScreen(
                             Text("Erkennung für PDFs", style = MaterialTheme.typography.titleSmall)
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { useAi = false }) {
                                 RadioButton(selected = !useAi, onClick = { useAi = false })
-                                Text("Auf dem Handy (kostenlos)")
+                                Text("Texterkennung auf dem Server (kostenlos)")
                             }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.clickable(enabled = apiKey.isNotBlank()) { useAi = true },
+                                modifier = Modifier.clickable(enabled = hasAiKey) { useAi = true },
                             ) {
-                                RadioButton(selected = useAi, onClick = { useAi = true }, enabled = apiKey.isNotBlank())
-                                Text(if (apiKey.isNotBlank()) "Mit KI (genauer)" else "Mit KI – erst API-Schlüssel eintragen")
+                                RadioButton(selected = useAi, onClick = { useAi = true }, enabled = hasAiKey)
+                                Text(if (hasAiKey) "Mit KI (genauer)" else "Mit KI – erst API-Schlüssel eintragen")
                             }
-                            if (apiKey.isBlank()) {
+                            if (!hasAiKey) {
                                 TextButton(onClick = onSettings) { Text("Zu den Einstellungen") }
                             }
                         }
@@ -199,10 +204,21 @@ fun BatchImportScreen(
                 item {
                     val count = links.size + pdfs.size
                     Button(
-                        onClick = { batch.start(links, pdfs.toList(), useAi) },
+                        onClick = {
+                            startError = null
+                            scope.launchSafe {
+                                runCatching { batch.start(links, pdfs.toList(), useAi) }
+                                    .onSuccess { if (!it) startError = "Es läuft schon ein Sammel-Import – bitte warten" }
+                                    .onFailure { startError = it.message ?: it.javaClass.simpleName }
+                            }
+                        },
                         enabled = count > 0,
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text(if (count == 0) "Einlesen" else "$count Rezepte einlesen") }
+                    startError?.let {
+                        Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(top = 8.dp))
+                    }
                 }
             }
         } else {

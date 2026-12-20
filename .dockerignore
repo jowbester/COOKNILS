@@ -1,0 +1,8 @@
+**/build/
+**/.gradle/
+web/node_modules/
+web/dist/
+app/
+.git/
+.idea/
+*.apk

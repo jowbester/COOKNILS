@@ -7,8 +7,18 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import de.hko.kochbuch.ui.AppNavigation
 import de.hko.kochbuch.ui.KochbuchTheme
+import de.hko.kochbuch.ui.LoginScreen
 import de.hko.kochbuch.util.Links
 
 class MainActivity : ComponentActivity() {
@@ -21,9 +31,29 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) handleIntent(intent)
         setContent {
             KochbuchTheme {
-                AppNavigation(container)
+                var ready by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) {
+                    container.server.load()
+                    ready = true
+                }
+                val session by container.server.session.collectAsState()
+                when {
+                    !ready -> Surface(Modifier.fillMaxSize()) {}
+                    session == null -> LoginScreen(container)
+                    else -> AppNavigation(container)
+                }
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        container.live.start()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        container.live.stop()
     }
 
     override fun onNewIntent(intent: Intent) {

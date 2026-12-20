@@ -95,7 +95,7 @@ fun CookModeScreen(
                 actions = {
                     if (r != null) {
                         IconButton(onClick = {
-                            scope.launch {
+                            scope.launchSafe {
                                 val n = container.tracking.perServing(r)
                                 if (n == null) {
                                     snackbar.showSnackbar("Keine Nährwerte – im Rezept unter „Nährwerte“ hinterlegen")
@@ -172,8 +172,8 @@ fun CookModeScreen(
             onDismiss = { trackPerServing = null },
             onConfirm = { percent, day ->
                 trackPerServing = null
-                scope.launch {
-                    container.tracking.logRecipe(day, r, whole, percent)
+                scope.launchSafe {
+                    container.tracking.logRecipe(day, r, percent, current)
                     snackbar.showSnackbar("${formatNumber(whole.kcal * percent / 100)} kcal eingetragen (${dayLabel(day)})")
                 }
             },

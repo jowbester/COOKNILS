@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import coil.compose.AsyncImage
 import de.hko.kochbuch.AppContainer
+import de.hko.kochbuch.data.ApiException
 import de.hko.kochbuch.data.RecipeDraft
 import de.hko.kochbuch.data.toDraft
 import de.hko.kochbuch.domain.Nutrition
@@ -125,10 +126,14 @@ fun EditRecipeScreen(
     var saving by remember { mutableStateOf(false) }
     var confirmDiscard by remember { mutableStateOf(false) }
     var newCategoryDialog by remember { mutableStateOf(false) }
+    var conflict by remember { mutableStateOf<RecipeDraft?>(null) }
 
     LaunchedEffect(recipeId) {
         val draft = if (recipeId != null) {
-            container.repository.getRecipe(recipeId)?.toDraft() ?: RecipeDraft()
+            val existing = runCatching { container.repository.getRecipe(recipeId) }
+                .onFailure { snackbar.showSnackbar("Rezept konnte nicht geladen werden: ${it.message}") }
+                .getOrNull() ?: return@LaunchedEffect
+            existing.toDraft()
         } else {
             val pending = container.pendingDraft.value
             container.pendingDraft.value = null
@@ -154,21 +159,32 @@ fun EditRecipeScreen(
         imageUri = draft.imageUri
         imageUrl = draft.imageUrl
         imageFile = draft.imageFile
-        selectedCategories = if (draft.id == null) {
-            container.repository.guessCategoryIds(draft)
-        } else {
-            container.repository.matchCategoryIds(draft.categoryNames)
-        }
+        selectedCategories = runCatching {
+            if (draft.id == null) container.repository.guessCategoryIds(draft) else container.repository.matchCategoryIds(draft)
+        }.getOrDefault(emptySet())
         loaded = true
+    }
+
+    suspend fun store(draft: RecipeDraft) {
+        val id = runCatching { container.repository.saveDraft(draft, selectedCategories) }
+        saving = false
+        id.onSuccess { onDone(it) }
+            .onFailure {
+                if (it is ApiException && it.code == 409) {
+                    conflict = draft
+                } else {
+                    snackbar.showSnackbar("Speichern fehlgeschlagen: ${it.message}")
+                }
+            }
     }
 
     fun save() {
         if (title.isBlank()) {
-            scope.launch { snackbar.showSnackbar("Bitte einen Titel eingeben") }
+            scope.launchSafe { snackbar.showSnackbar("Bitte einen Titel eingeben") }
             return
         }
         saving = true
-        scope.launch {
+        scope.launchSafe {
             val draft = base.copy(
                 title = title,
                 description = description,
@@ -188,11 +204,30 @@ fun EditRecipeScreen(
                     Nutrition(it, parseDecimal(protein) ?: 0.0, parseDecimal(carbs) ?: 0.0, parseDecimal(fat) ?: 0.0)
                 },
             )
-            val id = runCatching { container.repository.saveDraft(draft, selectedCategories) }
-            saving = false
-            id.onSuccess { onDone(it) }
-                .onFailure { snackbar.showSnackbar("Speichern fehlgeschlagen: ${it.message}") }
+            store(draft)
         }
+    }
+
+    // Jemand anderes hat das Rezept inzwischen geändert
+    conflict?.let { draft ->
+        AlertDialog(
+            onDismissRequest = { conflict = null },
+            title = { Text("Inzwischen geändert") },
+            text = {
+                Text(
+                    "Das Rezept wurde auf einem anderen Gerät geändert, während du es bearbeitet hast. " +
+                        "Mit „Überschreiben“ gilt deine Fassung, die andere Änderung geht verloren.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    conflict = null
+                    saving = true
+                    scope.launchSafe { store(draft.copy(baseUpdatedAt = null)) }
+                }) { Text("Überschreiben") }
+            },
+            dismissButton = { TextButton(onClick = { conflict = null }) { Text("Abbrechen") } },
+        )
     }
 
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -244,7 +279,7 @@ fun EditRecipeScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             // Bild
-            val imageModel: Any? = imageUri ?: imageUrl ?: imageFile?.let { container.images.file(it) }
+            val imageModel: Any? = imageUri ?: imageUrl ?: imageFile?.let { container.images.url(it) }
             Box(
                 Modifier.fillMaxWidth().aspectRatio(16f / 9f)
                     .background(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.shapes.medium),
@@ -419,7 +454,7 @@ fun EditRecipeScreen(
             onConfirm = { name ->
                 newCategoryDialog = false
                 if (name.isNotBlank()) {
-                    scope.launch {
+                    scope.launchSafe {
                         val id = container.repository.addCategory(name)
                         selectedCategories = selectedCategories + id
                         dirty = true

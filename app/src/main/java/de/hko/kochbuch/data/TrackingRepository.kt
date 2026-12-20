@@ -1,163 +1,170 @@
 package de.hko.kochbuch.data
 
+import android.net.Uri
+import de.hko.kochbuch.api.AmountInput
+import de.hko.kochbuch.api.DayInput
+import de.hko.kochbuch.api.FavoriteFoodInput
+import de.hko.kochbuch.api.FlagInput
+import de.hko.kochbuch.api.LinkIngredientInput
+import de.hko.kochbuch.api.LogFoodInput
+import de.hko.kochbuch.api.LogQuickInput
+import de.hko.kochbuch.api.LogRecipeInput
+import de.hko.kochbuch.api.RecipeNutrition
+import de.hko.kochbuch.api.UnlinkIngredientInput
 import de.hko.kochbuch.domain.GramEstimator
 import de.hko.kochbuch.domain.Ingredient
 import de.hko.kochbuch.domain.IngredientParser
 import de.hko.kochbuch.domain.Nutrition
 import de.hko.kochbuch.domain.RecipeNutritionCalc
-import de.hko.kochbuch.importer.OpenFoodFacts
 import kotlinx.coroutines.flow.Flow
 import java.time.LocalDate
 
-/** Lebensmittel, Ernährungstagebuch und Nährwerte von Rezepten. */
+/** Lebensmittel, Ernährungstagebuch (je Person) und Nährwerte von Rezepten – alles auf dem Server. */
 class TrackingRepository(
-    private val db: KochbuchDatabase,
-    private val off: OpenFoodFacts,
+    private val api: Api,
+    private val live: Live,
 ) {
-    private val foods = db.foodDao()
-    private val log = db.logDao()
-    private val links = db.ingredientFoodDao()
-
     // ---- Lebensmittel ----
 
-    fun observeCustomFoods() = foods.observeCustom()
-    fun observeRecentFoods() = foods.observeRecent()
-    fun observeFavoriteFoods() = foods.observeFavorites()
-    fun observeOwnAndFavoriteFoods() = foods.observeOwnAndFavorites()
-    suspend fun getAllFoods() = foods.getAll()
-    suspend fun getFood(id: Long) = foods.get(id)
-    suspend fun searchLocal(query: String) = if (query.isBlank()) emptyList() else foods.search(query.trim())
-    suspend fun searchOnline(query: String) = off.search(query)
+    private fun foodList(list: String): Flow<List<FoodEntity>> =
+        live.watch(Live.FOODS) { api.get<List<FoodEntity>>("api/foods?list=$list") }
 
-    /** Sucht einen Barcode erst lokal, dann bei Open Food Facts. Ergebnis ist ggf. noch nicht gespeichert (id = 0). */
-    suspend fun findBarcode(code: String): FoodEntity? = foods.byBarcode(code) ?: off.byBarcode(code)
+    fun observeCustomFoods() = foodList("custom")
+    fun observeRecentFoods() = foodList("recent")
+    fun observeFavoriteFoods() = foodList("favorites")
+    fun observeOwnAndFavoriteFoods() = foodList("own")
 
-    /**
-     * Speichert ein Lebensmittel und gibt seine ID zurück.
-     * Produkte von Open Food Facts werden nur einmal pro Barcode abgelegt.
-     */
-    suspend fun saveFood(food: FoodEntity): Long {
-        if (food.id != 0L) {
-            foods.update(food)
-            return food.id
-        }
-        if (food.source == FoodEntity.SOURCE_OFF && food.barcode != null) {
-            val existing = foods.byBarcode(food.barcode)
-            if (existing != null && existing.source == FoodEntity.SOURCE_OFF) {
-                foods.update(
-                    food.copy(
-                        id = existing.id, lastUsed = existing.lastUsed, createdAt = existing.createdAt,
-                        favorite = food.favorite || existing.favorite,
-                    ),
-                )
-                return existing.id
-            }
-        }
-        return foods.insert(food)
+    suspend fun getFood(id: Long): FoodEntity? = try {
+        api.get<FoodEntity>("api/foods/$id")
+    } catch (e: ApiException) {
+        if (e.code == 404) null else throw e
     }
 
-    suspend fun deleteFood(id: Long) = foods.delete(id)
+    suspend fun searchLocal(query: String): List<FoodEntity> =
+        if (query.isBlank()) emptyList() else api.get("api/foods?q=${Uri.encode(query.trim())}")
 
-    /**
-     * Markiert ein Lebensmittel als Favorit (oder entfernt die Markierung). Noch nicht gespeicherte
-     * Treffer von Open Food Facts werden dabei lokal abgelegt, damit sie auch offline verfügbar sind.
-     * Gibt das gespeicherte Lebensmittel zurück.
-     */
+    suspend fun searchOnline(query: String): List<FoodEntity> = api.get("api/off/search?q=${Uri.encode(query.trim())}")
+
+    /** Sucht einen Barcode erst unter den gespeicherten, dann bei Open Food Facts (dann noch nicht gespeichert, id = 0). */
+    suspend fun findBarcode(code: String): FoodEntity? = try {
+        api.get<FoodEntity>("api/foods/barcode/${Uri.encode(code)}")
+    } catch (e: ApiException) {
+        if (e.code == 404) null else throw e
+    }
+
+    /** Speichert ein Lebensmittel und gibt seine ID zurück (Open-Food-Facts-Produkte nur einmal pro Barcode). */
+    suspend fun saveFood(food: FoodEntity): Long {
+        val saved: FoodEntity = api.post("api/foods", food)
+        live.touch(Live.FOODS)
+        return saved.id
+    }
+
+    suspend fun deleteFood(id: Long) {
+        api.delete("api/foods/$id")
+        live.touch(Live.FOODS, Live.RECIPES)
+    }
+
+    /** Markiert ein Lebensmittel als Favorit; noch nicht gespeicherte Treffer werden dabei gespeichert. */
     suspend fun setFavorite(food: FoodEntity, favorite: Boolean): FoodEntity {
-        val id = if (food.id == 0L) saveFood(food.copy(favorite = favorite)) else food.id
-        foods.setFavorite(id, favorite)
-        return foods.get(id) ?: food.copy(id = id, favorite = favorite)
+        val saved: FoodEntity = api.put("api/foods/favorite", FavoriteFoodInput(food, favorite))
+        live.touch(Live.FOODS)
+        return saved
     }
 
     // ---- Tagebuch ----
 
-    fun observeDay(day: Long): Flow<List<LogEntry>> = log.observeDay(day)
-    fun observeTotals(from: Long, to: Long): Flow<List<DayTotal>> = log.observeTotals(from, to)
-    suspend fun getAllLogEntries() = log.getAll()
+    fun observeDay(day: Long): Flow<List<LogEntry>> = live.watch(Live.LOG) { api.get<List<LogEntry>>("api/log?day=$day") }
+
+    fun observeTotals(from: Long, to: Long): Flow<List<DayTotal>> =
+        live.watch(Live.LOG) { api.get<List<DayTotal>>("api/log/totals?from=$from&to=$to") }
 
     suspend fun logFood(day: Long, food: FoodEntity, grams: Double) {
-        val id = if (food.id == 0L) saveFood(food) else food.id
-        val n = Nutrition.per100(food.per100, grams)
-        log.insert(
-            LogEntry(
-                day = day, name = food.displayName, amount = grams, amountUnit = "g",
-                kcal = n.kcal, protein = n.protein, carbs = n.carbs, fat = n.fat, foodId = id,
-            ),
-        )
-        foods.touch(id, System.currentTimeMillis())
+        api.send("POST", "api/log/food", LogFoodInput(day, food, grams))
+        live.touch(Live.LOG, Live.FOODS)
     }
 
-    /** [whole] = Nährwerte des ganzen gekochten Rezepts, [percent] = gegessener Anteil. */
-    suspend fun logRecipe(day: Long, recipe: RecipeEntity, whole: Nutrition, percent: Double) {
-        val n = whole * (percent / 100.0)
-        log.insert(
-            LogEntry(
-                day = day, name = recipe.title, amount = percent, amountUnit = "%",
-                kcal = n.kcal, protein = n.protein, carbs = n.carbs, fat = n.fat, recipeId = recipe.id,
-            ),
-        )
+    /** [percent] = gegessener Anteil des ganzen Rezepts, gekocht für [servings] Portionen. */
+    suspend fun logRecipe(day: Long, recipe: RecipeEntity, percent: Double, servings: Int) {
+        api.send("POST", "api/log/recipe", LogRecipeInput(day, recipe.id, percent, servings))
+        live.touch(Live.LOG)
     }
 
     suspend fun logQuick(day: Long, name: String, n: Nutrition) {
-        log.insert(
-            LogEntry(
-                day = day, name = name.ifBlank { "Schnelleintrag" }, amount = 1.0, amountUnit = "",
-                kcal = n.kcal, protein = n.protein, carbs = n.carbs, fat = n.fat,
-            ),
-        )
+        api.send("POST", "api/log/quick", LogQuickInput(day, name.ifBlank { "Schnelleintrag" }, n))
+        live.touch(Live.LOG)
     }
 
     /** Menge ändern: Nährwerte werden anteilig umgerechnet. */
     suspend fun changeAmount(entry: LogEntry, amount: Double) {
         if (entry.amount <= 0.0 || amount <= 0.0) return
-        val n = entry.nutrition * (amount / entry.amount)
-        log.update(entry.copy(amount = amount, kcal = n.kcal, protein = n.protein, carbs = n.carbs, fat = n.fat))
+        api.send("PUT", "api/log/${entry.id}/amount", AmountInput(amount))
+        live.touch(Live.LOG)
     }
 
-    suspend fun moveEntry(entry: LogEntry, day: Long) = log.update(entry.copy(day = day))
-    suspend fun deleteEntry(id: Long) = log.delete(id)
-    suspend fun restoreEntry(entry: LogEntry) = log.insert(entry.copy(id = 0))
+    suspend fun moveEntry(entry: LogEntry, day: Long) {
+        api.send("PUT", "api/log/${entry.id}/day", DayInput(day))
+        live.touch(Live.LOG)
+    }
 
-    /** Für den Backup-Import: doppelte Einträge überspringen. */
-    suspend fun importEntry(entry: LogEntry): Boolean {
-        if (log.count(entry.day, entry.time, entry.name) > 0) return false
-        log.insert(entry.copy(id = 0))
-        return true
+    suspend fun deleteEntry(id: Long) {
+        api.delete("api/log/$id")
+        live.touch(Live.LOG)
+    }
+
+    suspend fun restoreEntry(entry: LogEntry) {
+        api.send("POST", "api/log/restore", entry)
+        live.touch(Live.LOG)
     }
 
     // ---- Nährwerte von Rezepten ----
 
-    fun observeIngredientFoods(recipeId: String) = links.observeForRecipe(recipeId)
-    suspend fun getIngredientFoods(recipeId: String) = links.getForRecipe(recipeId)
-    suspend fun getAllIngredientFoods() = links.getAll()
+    private suspend fun nutrition(recipeId: String): RecipeNutrition =
+        api.get("api/recipes/${Uri.encode(recipeId)}/nutrition")
+
+    /** Zuordnungen der Zutaten eines Rezepts zu Lebensmitteln (gemeinsam für alle). */
+    fun observeIngredientFoods(recipeId: String): Flow<List<IngredientFoodWithFood>> =
+        live.watch(Live.RECIPES, Live.FOODS) {
+            nutrition(recipeId).ingredients.mapNotNull { info ->
+                info.link?.let {
+                    IngredientFoodWithFood(IngredientFood(recipeId, info.key, it.food.id, it.gramsPerUnit), it.food)
+                }
+            }
+        }
+
+    /** Nummer der Zutat, wie der Server sie zählt (leere Zeilen nicht mitgezählt). */
+    private suspend fun indexOf(recipeId: String, ingredient: Ingredient): Int {
+        val lines = api.get<de.hko.kochbuch.api.Recipe>("api/recipes/${Uri.encode(recipeId)}").ingredients
+        val key = GramEstimator.key(ingredient)
+        val index = IngredientParser.parseAll(lines).indexOfFirst { GramEstimator.key(it) == key }
+        if (index < 0) throw ApiException(404, "Zutat nicht gefunden – wurde das Rezept inzwischen geändert?")
+        return index
+    }
 
     /** Ordnet eine Zutat einem Lebensmittel zu; [grams] gilt für die Menge, die im Rezept steht. */
     suspend fun linkIngredient(recipeId: String, ingredient: Ingredient, food: FoodEntity, grams: Double) {
-        val id = if (food.id == 0L) saveFood(food) else food.id
-        links.upsert(
-            IngredientFood(
-                recipeId = recipeId,
-                ingredientKey = GramEstimator.key(ingredient),
-                foodId = id,
-                gramsPerUnit = grams / GramEstimator.units(ingredient),
-            ),
+        api.put<LinkIngredientInput, RecipeNutrition>(
+            "api/recipes/${Uri.encode(recipeId)}/ingredients/link",
+            LinkIngredientInput(indexOf(recipeId, ingredient), food, grams),
         )
-        foods.touch(id, System.currentTimeMillis())
+        live.touch(Live.RECIPES, Live.FOODS)
     }
 
-    suspend fun putIngredientLink(link: IngredientFood) = links.upsert(link)
+    suspend fun unlinkIngredient(recipeId: String, ingredient: Ingredient) {
+        api.put<UnlinkIngredientInput, RecipeNutrition>(
+            "api/recipes/${Uri.encode(recipeId)}/ingredients/unlink",
+            UnlinkIngredientInput(indexOf(recipeId, ingredient)),
+        )
+        live.touch(Live.RECIPES)
+    }
 
-    suspend fun unlinkIngredient(recipeId: String, ingredient: Ingredient) =
-        links.delete(recipeId, GramEstimator.key(ingredient))
-
-    suspend fun setPreferStated(recipeId: String, prefer: Boolean) =
-        db.recipeDao().setPreferStatedNutrition(recipeId, prefer)
+    suspend fun setPreferStated(recipeId: String, prefer: Boolean) {
+        api.send("PUT", "api/recipes/${Uri.encode(recipeId)}/prefer-stated", FlagInput(prefer))
+        live.touch(Live.RECIPES)
+    }
 
     /** Nährwerte pro Portion: berechnet aus Zutaten oder laut Rezept (je nach Auswahl), null wenn keine. */
-    suspend fun perServing(recipe: RecipeEntity): Nutrition? {
-        val result = calc(IngredientParser.parseAll(recipe.ingredients), links.getForRecipe(recipe.id))
-        return choose(recipe, result)
-    }
+    suspend fun perServing(recipe: RecipeEntity): Nutrition? =
+        runCatching { nutrition(recipe.id).perServing }.getOrElse { recipe.effectiveNutrition }
 
     companion object {
         /** Welche Werte gelten: berechnete, außer die Rezeptangabe ist gewünscht (oder nichts zugeordnet). */

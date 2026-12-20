@@ -218,7 +218,7 @@ fun CropScreen(source: Uri, onDismiss: () -> Unit, onCropped: (Uri) -> Unit) {
                 Button(onClick = {
                     val b = bitmap
                     if (b != null) saving = true
-                    if (b != null) scope.launch {
+                    if (b != null) scope.launchSafe {
                         val uri = withContext(Dispatchers.IO) {
                             val x = (crop.left * b.width).roundToInt().coerceIn(0, b.width - 1)
                             val y = (crop.top * b.height).roundToInt().coerceIn(0, b.height - 1)

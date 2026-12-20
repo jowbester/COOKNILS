@@ -1,6 +1,8 @@
 # Kochbuch
 
-Eigene Android-App zum Sammeln und Organisieren von Kochrezepten.
+Eigene Android-App zum Sammeln und Organisieren von Kochrezepten – mit Server für den Heimserver und Weboberfläche fürs iPhone ([Anleitung](docs/SERVER.md)).
+
+Ab Version 1.0 liegen alle Daten auf dem Kochbuch-Server: Rezepte, Wochenplan und Einkaufsliste sind gemeinsam, jede Person hat ihr eigenes Tracking. Die App und die Weboberfläche zeigen Änderungen sofort an.
 
 ## Funktionen
 
@@ -11,7 +13,7 @@ Eigene Android-App zum Sammeln und Organisieren von Kochrezepten.
 - **Bring!**: offizieller Bring-Import für Web-Rezepte, Zutatenliste teilen für alle anderen
 - **Kochmodus**: Display bleibt an; im Querformat links Zutaten, rechts Zubereitung
 - **Nährwerte**: kcal, Eiweiß, Kohlenhydrate und Fett pro Portion – automatisch aus Chefkoch/schema.org, per KI oder aus Kochbuch-Text („450 kcal, 20 g E …“), selbst eintragbar oder aus den Zutaten berechnet (jede Zutat einem Lebensmittel aus [Open Food Facts](https://openfoodfacts.org) oder einem eigenen zuordnen)
-- **Kalorien-Tracking** (Tab unten): Tagebuch mit Tagesziel für kcal und Makros (in %), Suche in eigenen Lebensmitteln und Open Food Facts, Barcode-Scanner (offline), Favoriten (per Stern merken – stehen oben in der Auswahl und sind auch offline verfügbar), Schnelleintrag, Rezepte anteilig eintragen („wie viel % hast du gegessen?“), Kalender mit Verlauf
+- **Kalorien-Tracking** (Tab unten): Tagebuch mit Tagesziel für kcal und Makros (in %), Suche in eigenen Lebensmitteln und Open Food Facts, Barcode-Scanner (offline), Favoriten (per Stern merken – stehen oben in der Auswahl), Schnelleintrag, Rezepte anteilig eintragen („wie viel % hast du gegessen?“), Kalender mit Verlauf
 - **Sicherung**: Export/Import als ZIP (recipes.json im schema.org-Format + Fotos, inkl. Tracking-Daten)
 
 ## Installation über Obtainium
@@ -25,3 +27,12 @@ Eigene Android-App zum Sammeln und Organisieren von Kochrezepten.
 Neue Versionsnummer in `version.txt` eintragen und auf `main` pushen – die GitHub Action baut die signierte APK und veröffentlicht sie als Release `vX.Y.Z`.
 
 Benötigte Repository-Secrets: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`.
+
+## Server und Weboberfläche
+
+- `core/` – gemeinsame Logik (Zutaten, Nährwerte, Einkaufsliste) und das API-Format
+- `server/` – Ktor-Server mit SQLite, Login, Importen und Texterkennung (`./gradlew -p server test`)
+- `web/` – Weboberfläche (Svelte), wird ins Server-Image eingebaut (`npm run dev` mit laufendem Server auf Port 8080)
+- `Dockerfile`, `deploy/compose.yaml` – Image und Start auf dem Heimserver, siehe [docs/SERVER.md](docs/SERVER.md)
+
+Das Docker-Image baut die Action „Server“ bei jedem Push auf `main` nach `ghcr.io/jowbester/cooknils`.

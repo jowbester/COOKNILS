@@ -9,3 +9,11 @@ captures/
 *.jks
 *.keystore
 keystore.properties
+
+# Server/Web
+server/build/
+server/data/
+server/.gradle/
+web/node_modules/
+web/dist/
+core/build/

@@ -91,7 +91,7 @@ fun PlanScreen(
         val text = note.trim()
         if (text.isEmpty()) return
         note = ""
-        scope.launch { container.repository.addToPlan(null, text) }
+        scope.launchSafe { container.repository.addToPlan(null, text) }
     }
 
     Scaffold(
@@ -133,9 +133,9 @@ fun PlanScreen(
                         canMoveUp = index > 0,
                         canMoveDown = index < items.lastIndex,
                         onOpen = { item.recipe?.let { onOpenRecipe(it.id) } },
-                        onUp = { scope.launch { container.repository.movePlanEntry(item.entry.id, -1) } },
-                        onDown = { scope.launch { container.repository.movePlanEntry(item.entry.id, 1) } },
-                        onDone = { scope.launch { container.repository.removeFromPlan(item.entry.id) } },
+                        onUp = { scope.launchSafe { container.repository.movePlanEntry(item.entry.id, -1) } },
+                        onDown = { scope.launchSafe { container.repository.movePlanEntry(item.entry.id, 1) } },
+                        onDone = { scope.launchSafe { container.repository.removeFromPlan(item.entry.id) } },
                     )
                 }
             }
@@ -183,7 +183,7 @@ fun PlanScreen(
             onDismiss = { showPicker = false },
             onPick = { id ->
                 showPicker = false
-                scope.launch { container.repository.addToPlan(id) }
+                scope.launchSafe { container.repository.addToPlan(id) }
             },
         )
     }
@@ -196,7 +196,7 @@ fun PlanScreen(
             confirmButton = {
                 TextButton(onClick = {
                     confirmClear = false
-                    scope.launch { container.repository.clearPlan() }
+                    scope.launchSafe { container.repository.clearPlan() }
                 }) { Text("Leeren") }
             },
             dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Abbrechen") } },
@@ -226,7 +226,7 @@ private fun PlanRow(
                 val image = recipe?.imageFile
                 if (image != null) {
                     AsyncImage(
-                        model = container.images.file(image),
+                        model = container.images.url(image),
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),

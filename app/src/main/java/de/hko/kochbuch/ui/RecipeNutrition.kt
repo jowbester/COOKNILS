@@ -90,12 +90,12 @@ fun RecipeNutritionSection(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(
                     selected = !recipe.preferStatedNutrition,
-                    onClick = { scope.launch { container.tracking.setPreferStated(recipe.id, false) } },
+                    onClick = { scope.launchSafe { container.tracking.setPreferStated(recipe.id, false) } },
                     label = { Text("Aus Zutaten") },
                 )
                 FilterChip(
                     selected = recipe.preferStatedNutrition,
-                    onClick = { scope.launch { container.tracking.setPreferStated(recipe.id, true) } },
+                    onClick = { scope.launchSafe { container.tracking.setPreferStated(recipe.id, true) } },
                     label = { Text("Laut Rezept") },
                 )
             }
@@ -167,8 +167,8 @@ fun RecipeNutritionSection(
             onDismiss = { track = false },
             onConfirm = { percent, day ->
                 track = false
-                scope.launch {
-                    container.tracking.logRecipe(day, recipe, whole, percent)
+                scope.launchSafe {
+                    container.tracking.logRecipe(day, recipe, percent, servings)
                     onTracked("${formatNumber(whole.kcal * percent / 100)} kcal eingetragen (${dayLabel(day)})")
                 }
             },
@@ -295,7 +295,7 @@ fun IngredientNutritionScreen(
                     }
                     if (food != null) {
                         IconButton(onClick = {
-                            scope.launch { container.tracking.unlinkIngredient(recipeId, ing) }
+                            scope.launchSafe { container.tracking.unlinkIngredient(recipeId, ing) }
                         }) { Icon(Icons.Default.Close, "Zuordnung entfernen") }
                     }
                 }
@@ -315,7 +315,7 @@ fun IngredientNutritionScreen(
             onDismiss = { changing = null },
             onConfirm = { grams ->
                 changing = null
-                scope.launch { container.tracking.linkIngredient(recipeId, ing, food, grams) }
+                scope.launchSafe { container.tracking.linkIngredient(recipeId, ing, food, grams) }
             },
         )
     }
