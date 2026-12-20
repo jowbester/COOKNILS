@@ -55,9 +55,12 @@ docker compose up -d
 1. Im Browser `http://<IP-des-Containers>:8080` öffnen.
 2. Beim ersten Aufruf legst du dein Konto an (Verwaltungsrechte).
 3. *Einstellungen → Benutzer → Benutzer anlegen*: Konto für deine Frau.
-4. **Bisherige Daten übernehmen:** in der Android-App *Einstellungen → Sicherung → Exportieren*,
-   die ZIP-Datei am PC im Browser unter *Einstellungen → ZIP einlesen* hochladen. Rezepte werden
-   gemeinsam, Tagebuch und eigene Lebensmittel landen bei der Person, die importiert.
+4. **Bisherige Daten übernehmen – vor dem App-Update!** In der jetzigen Android-App
+   *Einstellungen → Sicherung → Exportieren*. Die neue App-Version arbeitet nur noch mit dem Server
+   und zeigt die alten Daten auf dem Handy nicht mehr an. Die ZIP-Datei dann im Browser unter
+   *Einstellungen → ZIP einlesen* hochladen (oder nach dem Update in der App unter *Einstellungen → ZIP einlesen*).
+   Rezepte werden gemeinsam, Tagebuch, Ziele und eigene Lebensmittel landen bei der Person, die importiert –
+   also mit deinem Konto einlesen.
 
 ## 5. HTTPS mit eigener Subdomain (empfohlen)
 
@@ -86,6 +89,19 @@ Safari → `https://kochbuch.deine-domain.de` → anmelden → *Teilen → Zum H
 Unter *Einstellungen → Safari-Lesezeichen & Sammeln* stehen zwei Lesezeichen:
 „Ins Kochbuch“ importiert das gerade geöffnete Rezept, „Rezepte sammeln“ holt alle Rezepte einer Seite
 (z. B. aus dem Chefkoch-Kochbuch) auf einmal.
+
+## 7. Android-App
+
+Die App ist ab Version 1.0 ein reiner Client: Sie speichert nichts mehr selbst, sondern zeigt die Daten vom Server.
+
+1. Vorher die Sicherung exportieren (siehe Schritt 4), dann das Update über Obtainium installieren.
+2. Beim Start Serveradresse eingeben, z. B. `http://192.168.178.50:8080` oder `https://kochbuch.deine-domain.de`,
+   dazu Name und Passwort deines Kontos.
+3. Änderungen erscheinen sofort auf allen Geräten (auch in der Weboberfläche), ohne neu zu laden.
+
+Texterkennung von Fotos, Barcode-Scanner und der Chefkoch-Sammler laufen weiter auf dem Handy; Link-Import,
+KI-Erkennung, PDFs und Sammel-Import erledigt der Server. Ohne WLAN zu Hause zeigt die App einen Hinweis
+„Keine Verbindung“.
 
 ## Pflege
 

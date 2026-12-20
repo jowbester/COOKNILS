@@ -130,7 +130,7 @@ fun FoodPickerScreen(
                 } else {
                     val saved = tracking.setFavorite(food, true)
                     if (chosen === food) chosen = saved
-                    snackbar.showSnackbar("Als Favorit gespeichert – auch offline verfügbar")
+                    snackbar.showSnackbar("Als Favorit gespeichert")
                 }
             }.onFailure { snackbar.showSnackbar("Fehler: ${it.message}") }
         }
@@ -264,7 +264,7 @@ fun FoodPickerScreen(
                             Text(
                                 "Suche ein Lebensmittel (z. B. „Haferflocken“) – gesucht wird in deinen eigenen " +
                                     "Lebensmitteln und in der freien Datenbank Open Food Facts. Oder scanne den Barcode einer Packung. " +
-                                    "Mit dem Stern merkst du dir ein Lebensmittel als Favorit – es steht dann hier oben und ist auch offline verfügbar.",
+                                    "Mit dem Stern merkst du dir ein Lebensmittel als Favorit – es steht dann hier oben.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(16.dp),
