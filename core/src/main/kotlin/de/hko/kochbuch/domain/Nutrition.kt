@@ -1,8 +1,10 @@
 package de.hko.kochbuch.domain
 
+import kotlinx.serialization.Serializable
 import kotlin.math.roundToInt
 
 /** Nährwerte: Energie in kcal, Makros in Gramm. */
+@Serializable
 data class Nutrition(
     val kcal: Double = 0.0,
     val protein: Double = 0.0,
@@ -23,6 +25,7 @@ data class Nutrition(
 }
 
 /** Tagesziel: maximale kcal und Aufteilung der Makros in Prozent der Energie. */
+@Serializable
 data class NutritionGoal(
     val kcal: Int = 2000,
     val proteinPct: Int = 30,

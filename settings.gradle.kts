@@ -16,3 +16,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "Kochbuch"
 include(":app")
+include(":core")

@@ -12,6 +12,8 @@ object ShoppingList {
         val text: String,
         /** Aus welchen Rezepten die Zutat kommt */
         val recipes: List<String>,
+        /** Bleibt gleich, wenn sich nur die Menge ändert (z. B. zum Abhaken) */
+        val key: String = "",
     )
 
     private data class Key(val name: String, val unit: String)
@@ -86,10 +88,10 @@ object ShoppingList {
                 }
             }
         }
-        return map.values.map { acc ->
+        return map.entries.map { (key, acc) ->
             val text = if (acc.hasAmount) "${formatQuantity(acc.amount, acc.unit)} ${acc.displayName}".trim()
             else acc.displayName
-            Item(text = text.replace(Regex("\\s+"), " "), recipes = acc.recipes.toList())
+            Item(text = text.replace(Regex("\\s+"), " "), recipes = acc.recipes.toList(), key = "${key.name}|${key.unit}")
         }
     }
 
