@@ -1,0 +1,33 @@
+# Kochbuch-Server auf dem Heimserver.
+# Start:     docker compose up -d
+# Update:    docker compose pull && docker compose up -d
+services:
+  kochbuch:
+    image: ghcr.io/jowbester/cooknils:latest
+    container_name: kochbuch
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - kochbuch-daten:/data
+    environment:
+      TZ: Europe/Berlin
+
+  # HTTPS mit eigener Subdomain (siehe docs/SERVER.md, Schritt 5).
+  # Weboberfläche zum Einrichten: http://<IP>:81
+  proxy:
+    image: jc21/nginx-proxy-manager:latest
+    container_name: proxy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "81:81"
+    volumes:
+      - proxy-daten:/data
+      - proxy-zertifikate:/etc/letsencrypt
+
+volumes:
+  kochbuch-daten:
+  proxy-daten:
+  proxy-zertifikate:

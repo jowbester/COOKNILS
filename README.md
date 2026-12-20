@@ -1,6 +1,6 @@
 # Kochbuch
 
-Eigene Android-App zum Sammeln und Organisieren von Kochrezepten.
+Eigene Android-App zum Sammeln und Organisieren von Kochrezepten – mit Server für den Heimserver und Weboberfläche fürs iPhone ([Anleitung](docs/SERVER.md)).
 
 ## Funktionen
 
@@ -25,3 +25,12 @@ Eigene Android-App zum Sammeln und Organisieren von Kochrezepten.
 Neue Versionsnummer in `version.txt` eintragen und auf `main` pushen – die GitHub Action baut die signierte APK und veröffentlicht sie als Release `vX.Y.Z`.
 
 Benötigte Repository-Secrets: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`.
+
+## Server und Weboberfläche
+
+- `core/` – gemeinsame Logik (Zutaten, Nährwerte, Einkaufsliste) und das API-Format
+- `server/` – Ktor-Server mit SQLite, Login, Importen und Texterkennung (`./gradlew -p server test`)
+- `web/` – Weboberfläche (Svelte), wird ins Server-Image eingebaut (`npm run dev` mit laufendem Server auf Port 8080)
+- `Dockerfile`, `deploy/compose.yaml` – Image und Start auf dem Heimserver, siehe [docs/SERVER.md](docs/SERVER.md)
+
+Das Docker-Image baut die Action „Server“ bei jedem Push auf `main` nach `ghcr.io/jowbester/cooknils`.

@@ -52,3 +52,8 @@ tasks.processResources {
 tasks.test {
     useJUnit()
 }
+
+// Versionsnummer für die Anzeige in den Einstellungen
+tasks.jar {
+    manifest { attributes("Implementation-Version" to project.version) }
+}
