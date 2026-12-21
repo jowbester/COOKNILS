@@ -185,6 +185,10 @@ class Db(file: File) {
                 "ALTER TABLE foods ADD COLUMN code TEXT",
                 "CREATE INDEX idx_foods_code ON foods(code)",
             ),
+            // 4: Einträge, die jemand anderes für einen eingetragen hat
+            listOf(
+                "ALTER TABLE log_entries ADD COLUMN added_by TEXT",
+            ),
         )
     }
 }

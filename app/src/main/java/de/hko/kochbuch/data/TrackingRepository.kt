@@ -10,8 +10,10 @@ import de.hko.kochbuch.api.LinkIngredientInput
 import de.hko.kochbuch.api.LogFoodInput
 import de.hko.kochbuch.api.LogQuickInput
 import de.hko.kochbuch.api.LogRecipeInput
+import de.hko.kochbuch.api.Portion
 import de.hko.kochbuch.api.RecipeNutrition
 import de.hko.kochbuch.api.UnlinkIngredientInput
+import de.hko.kochbuch.api.User
 import de.hko.kochbuch.domain.GramEstimator
 import de.hko.kochbuch.domain.Ingredient
 import de.hko.kochbuch.domain.IngredientParser
@@ -101,14 +103,18 @@ class TrackingRepository(
     fun observeTotals(from: Long, to: Long): Flow<List<DayTotal>> =
         live.watch(Live.LOG) { api.get<List<DayTotal>>("api/log/totals?from=$from&to=$to") }
 
-    suspend fun logFood(day: Long, food: FoodEntity, grams: Double) {
-        api.send("POST", "api/log/food", LogFoodInput(day, food, grams))
+    /** Alle Personen auf dem Server (zum Mittracken). */
+    suspend fun users(): List<User> = api.get("api/users")
+
+    /** [grams] = eigene Menge (0 = nur für andere), [others] = Mengen für andere Personen. */
+    suspend fun logFood(day: Long, food: FoodEntity, grams: Double, others: List<Portion> = emptyList()) {
+        api.send("POST", "api/log/food", LogFoodInput(day, food, grams, others))
         live.touch(Live.LOG, Live.FOODS)
     }
 
     /** [percent] = gegessener Anteil des ganzen Rezepts, gekocht für [servings] Portionen. */
-    suspend fun logRecipe(day: Long, recipe: RecipeEntity, percent: Double, servings: Int) {
-        api.send("POST", "api/log/recipe", LogRecipeInput(day, recipe.id, percent, servings))
+    suspend fun logRecipe(day: Long, recipe: RecipeEntity, percent: Double, servings: Int, others: List<Portion> = emptyList()) {
+        api.send("POST", "api/log/recipe", LogRecipeInput(day, recipe.id, percent, servings, others))
         live.touch(Live.LOG)
     }
 

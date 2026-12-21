@@ -207,6 +207,8 @@ data class LogEntry(
     val extra: NutritionExtra? = null,
     val nutriScore: String? = null,
     val nova: Int? = null,
+    /** Name der Person, die den Eintrag für einen eingetragen hat (null = selbst) */
+    val addedBy: String? = null,
 ) {
     val nutrition get() = Nutrition(kcal, protein, carbs, fat)
 }
@@ -286,16 +288,29 @@ data class FoodDetails(
 data class DayTotal(val day: Long, val kcal: Double, val protein: Double, val carbs: Double, val fat: Double)
 
 @Serializable
-data class LogFoodInput(val day: Long, val food: Food, val grams: Double)
+data class LogFoodInput(
+    val day: Long,
+    val food: Food,
+    /** Eigene Menge; 0, wenn nur für andere eingetragen wird */
+    val grams: Double,
+    /** Mengen für andere Personen (Gramm) */
+    val others: List<Portion> = emptyList(),
+)
+
+/** Menge für eine andere Person: Gramm bei Lebensmitteln, Prozent des ganzen Rezepts bei Rezepten. */
+@Serializable
+data class Portion(val userId: Long, val amount: Double)
 
 @Serializable
 data class LogRecipeInput(
     val day: Long,
     val recipeId: String,
-    /** Gegessener Anteil des ganzen Rezepts in % */
+    /** Eigener gegessener Anteil des ganzen Rezepts in %; 0, wenn nur für andere eingetragen wird */
     val percent: Double,
     /** Für wie viele Portionen gekocht wurde (Standard: wie im Rezept) */
     val servings: Int? = null,
+    /** Anteile anderer Personen in % des ganzen Rezepts */
+    val others: List<Portion> = emptyList(),
 )
 
 @Serializable

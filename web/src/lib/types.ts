@@ -101,6 +101,14 @@ export interface LogEntry {
   extra?: NutritionExtra | null
   nutriScore?: string | null
   nova?: number | null
+  /** Name der Person, die den Eintrag für einen eingetragen hat */
+  addedBy?: string | null
+}
+
+/** Menge (g oder % des Rezepts) für eine andere Person beim Mittracken */
+export interface Portion {
+  userId: number
+  amount: number
 }
 
 /** Gramm; fehlend/null = unbekannt */

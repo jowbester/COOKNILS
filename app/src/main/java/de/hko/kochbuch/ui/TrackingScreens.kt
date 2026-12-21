@@ -265,6 +265,7 @@ private fun LogEntryRow(e: LogEntry, onClick: () -> Unit) {
             Text(
                 listOf(
                     amountText(e),
+                    e.addedBy?.let { "von $it" }.orEmpty(),
                     "E ${gramText(e.protein)} · KH ${gramText(e.carbs)} · F ${gramText(e.fat)}",
                 ).filter { it.isNotEmpty() }.joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
@@ -294,6 +295,14 @@ private fun LogEntryDialog(
         title = { Text(entry.name) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
+                entry.addedBy?.let {
+                    Text(
+                        "Eingetragen von $it",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
                 if (editable) {
                     DecimalField(
                         amount, { amount = it },

@@ -58,6 +58,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import de.hko.kochbuch.AppContainer
+import de.hko.kochbuch.api.Portion
 import de.hko.kochbuch.data.FoodEntity
 import de.hko.kochbuch.data.RecipeEntity
 import de.hko.kochbuch.domain.Nutrition
@@ -83,11 +84,13 @@ fun FoodPickerScreen(
     container: AppContainer,
     config: FoodPickerConfig,
     onBack: () -> Unit,
-    onConfirm: suspend (FoodEntity, Double) -> Unit,
+    /** gewähltes Lebensmittel, eigene Menge und – nur beim Tagebuch – Mengen für andere Personen */
+    onConfirm: suspend (FoodEntity, Double, List<Portion>) -> Unit,
     onQuick: suspend (String, Nutrition) -> Unit = { _, _ -> },
-    onRecipe: suspend (RecipeEntity, Nutrition, Double, Long) -> Unit = { _, _, _, _ -> },
+    onRecipe: suspend (RecipeEntity, Nutrition, Double, Long, List<Portion>) -> Unit = { _, _, _, _, _ -> },
 ) {
     val tracking = container.tracking
+    val people = rememberPeople(container).takeIf { config.forDiary }.orEmpty()
     val hasAiKey by container.settings.hasAiKey.collectAsState(initial = false)
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
@@ -342,12 +345,13 @@ fun FoodPickerScreen(
             hint = config.amountHint,
             isFavorite = favoriteOf(food) != null,
             onToggleFavorite = { toggleFavorite(food) },
+            people = people,
             onDismiss = { chosen = null },
-            onConfirm = { grams ->
+            onConfirm = { grams, others ->
                 chosen = null
                 busy = true
                 scope.launchSafe {
-                    runCatching { onConfirm(food, grams) }
+                    runCatching { onConfirm(food, grams, others) }
                         .onFailure { snackbar.showSnackbar("Fehler: ${it.message}") }
                     busy = false
                 }
@@ -416,9 +420,9 @@ fun FoodPickerScreen(
         RecipePickerDialog(
             container = container,
             onDismiss = { recipePicker = false },
-            onPicked = { recipe, perServing, percent, day ->
+            onPicked = { recipe, perServing, percent, day, others ->
                 recipePicker = false
-                scope.launchSafe { onRecipe(recipe, perServing, percent, day) }
+                scope.launchSafe { onRecipe(recipe, perServing, percent, day, others) }
             },
         )
     }
@@ -473,8 +477,9 @@ fun FoodRow(food: FoodEntity, trailing: (@Composable () -> Unit)? = null, onClic
 fun RecipePickerDialog(
     container: AppContainer,
     onDismiss: () -> Unit,
-    onPicked: (RecipeEntity, Nutrition, Double, Long) -> Unit,
+    onPicked: (RecipeEntity, Nutrition, Double, Long, List<Portion>) -> Unit,
 ) {
+    val people = rememberPeople(container)
     val recipesFlow = remember { container.repository.observeRecipes() }
     val recipes by recipesFlow.collectAsState(initial = emptyList())
     var filter by remember { mutableStateOf("") }
@@ -502,8 +507,11 @@ fun RecipePickerDialog(
                 whole = perServing * recipe.servings.toDouble(),
                 servings = recipe.servings,
                 servingsLabel = recipe.servingsLabel,
+                people = people,
                 onDismiss = { selected = null },
-                onConfirm = { percent, day -> onPicked(recipe, perServing * recipe.servings.toDouble(), percent, day) },
+                onConfirm = { percent, day, others ->
+                    onPicked(recipe, perServing * recipe.servings.toDouble(), percent, day, others)
+                },
             )
         }
         return

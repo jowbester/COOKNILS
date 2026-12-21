@@ -125,6 +125,7 @@ class Backup(
                             e.extra?.let { put("extra", json.encodeToJsonElement(NutritionExtra.serializer(), it)) }
                             e.nutriScore?.let { put("nutriScore", it) }
                             e.nova?.let { put("nova", it) }
+                            e.addedBy?.let { put("addedBy", it) }
                         }
                     }
                 }
@@ -375,6 +376,7 @@ class Backup(
                     extra = extra(o["extra"]),
                     nutriScore = o.s("nutriScore"),
                     nova = o.d("nova")?.toInt(),
+                    addedBy = o.s("addedBy"),
                 ),
             )
             if (ok) imported++

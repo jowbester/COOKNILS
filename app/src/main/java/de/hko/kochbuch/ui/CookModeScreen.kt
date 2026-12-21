@@ -169,12 +169,13 @@ fun CookModeScreen(
             whole = whole,
             servings = current,
             servingsLabel = r.servingsLabel,
+            people = rememberPeople(container),
             onDismiss = { trackPerServing = null },
-            onConfirm = { percent, day ->
+            onConfirm = { percent, day, others ->
                 trackPerServing = null
                 scope.launchSafe {
-                    container.tracking.logRecipe(day, r, percent, current)
-                    snackbar.showSnackbar("${formatNumber(whole.kcal * percent / 100)} kcal eingetragen (${dayLabel(day)})")
+                    container.tracking.logRecipe(day, r, percent, current, others)
+                    snackbar.showSnackbar(trackedText(whole.kcal * percent / 100, others, day))
                 }
             },
         )

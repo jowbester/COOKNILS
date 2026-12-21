@@ -526,7 +526,7 @@ private fun Route.trackingRoutes(app: KochbuchServer) {
     post("/log/food") {
         val user = call.user(app)
         val req = call.receive<LogFoodInput>()
-        io { app.tracking.logFood(user.id, req.day, req.food, req.grams) }
+        io { app.tracking.logFood(user.id, req.day, req.food, req.grams, req.others, user.name) }
         call.respond(HttpStatusCode.NoContent)
     }
 
@@ -534,7 +534,7 @@ private fun Route.trackingRoutes(app: KochbuchServer) {
         val user = call.user(app)
         val req = call.receive<LogRecipeInput>()
         val recipe = io { app.recipes.raw(req.recipeId) } ?: throw NotFound("Rezept nicht gefunden")
-        io { app.tracking.logRecipe(user.id, req.day, recipe, req.percent, req.servings) }
+        io { app.tracking.logRecipe(user.id, req.day, recipe, req.percent, req.servings, req.others, user.name) }
         call.respond(HttpStatusCode.NoContent)
     }
 

@@ -7,6 +7,7 @@ import de.hko.kochbuch.api.IngredientInfo
 import de.hko.kochbuch.api.IngredientLink
 import de.hko.kochbuch.api.LogEntry
 import de.hko.kochbuch.api.NutritionExtra
+import de.hko.kochbuch.api.Portion
 import de.hko.kochbuch.api.Recipe
 import de.hko.kochbuch.api.RecipeNutrition
 import de.hko.kochbuch.domain.FoodSearch
@@ -278,30 +279,69 @@ class TrackingStore(
         ) { DayTotal(it.getLong("day"), it.getDouble("kcal"), it.getDouble("protein"), it.getDouble("carbs"), it.getDouble("fat")) }
     }
 
-    fun logFood(userId: Long, day: Long, food: Food, grams: Double) {
-        if (grams <= 0) throw BadRequest("Bitte eine Menge angeben")
+    /**
+     * [grams] für [userId] eintragen und die Mengen in [others] für andere Personen – dort mit dem
+     * Hinweis „von [byName]“. Die anderen können ihre Einträge danach wie eigene ändern oder löschen.
+     */
+    fun logFood(userId: Long, day: Long, food: Food, grams: Double, others: List<Portion> = emptyList(), byName: String? = null) {
+        val targets = targets(userId, grams, others)
+        if (targets.isEmpty()) throw BadRequest("Bitte eine Menge angeben")
         db.tx {
+            checkUsers(targets.keys)
             val id = if (food.id == 0L) saveFoodTx(userId, food) else food.id
-            // Gespeicherte Angaben bevorzugen (enthalten ggf. nachgetragene Zusatzwerte)
-            val f = queryOne(foodSelect("f.id = ?"), userId, id) { toFood(it) } ?: food
-            val n = Nutrition.per100(f.per100, grams)
-            insertLog(userId, LogEntry(day = day, name = f.displayName, amount = grams, amountUnit = "g",
-                kcal = n.kcal, protein = n.protein, carbs = n.carbs, fat = n.fat, foodId = id,
-                extra = f.extra100?.times(grams / 100.0), nutriScore = f.nutriScore, nova = f.nova))
-            touch(userId, id)
+            targets.forEach { (target, g) ->
+                // Gespeicherte Angaben bevorzugen (enthalten ggf. nachgetragene Zusatzwerte)
+                val f = queryOne(foodSelect("f.id = ?"), target, id) { toFood(it) } ?: food
+                val n = Nutrition.per100(f.per100, g)
+                insertLog(target, LogEntry(day = day, name = f.displayName, amount = g, amountUnit = "g",
+                    kcal = n.kcal, protein = n.protein, carbs = n.carbs, fat = n.fat, foodId = id,
+                    extra = f.extra100?.times(g / 100.0), nutriScore = f.nutriScore, nova = f.nova,
+                    addedBy = byName.takeIf { target != userId }))
+                touch(target, id)
+            }
         }
-        events.emit(Events.LOG, Events.FOODS, userId = userId)
+        targets.keys.forEach { events.emit(Events.LOG, Events.FOODS, userId = it) }
     }
 
-    /** Anteil [percent] des ganzen gekochten Rezepts ([servings] Portionen) eintragen. */
-    fun logRecipe(userId: Long, day: Long, recipe: Recipe, percent: Double, servings: Int? = null) {
+    /**
+     * Anteil [percent] des ganzen gekochten Rezepts ([servings] Portionen) für [userId] eintragen,
+     * die Anteile in [others] für andere Personen.
+     */
+    fun logRecipe(
+        userId: Long, day: Long, recipe: Recipe, percent: Double, servings: Int? = null,
+        others: List<Portion> = emptyList(), byName: String? = null,
+    ) {
         val perServing = effectiveNutrition(recipe) ?: throw BadRequest("Für dieses Rezept sind keine Nährwerte bekannt")
-        val n = perServing * ((servings ?: recipe.servings).coerceAtLeast(1).toDouble() * percent / 100.0)
+        val targets = targets(userId, percent, others)
+        if (targets.isEmpty()) throw BadRequest("Bitte einen Anteil angeben")
+        val whole = perServing * (servings ?: recipe.servings).coerceAtLeast(1).toDouble()
         db.tx {
-            insertLog(userId, LogEntry(day = day, name = recipe.title, amount = percent, amountUnit = "%",
-                kcal = n.kcal, protein = n.protein, carbs = n.carbs, fat = n.fat, recipeId = recipe.id))
+            checkUsers(targets.keys)
+            targets.forEach { (target, p) ->
+                val n = whole * (p / 100.0)
+                insertLog(target, LogEntry(day = day, name = recipe.title, amount = p, amountUnit = "%",
+                    kcal = n.kcal, protein = n.protein, carbs = n.carbs, fat = n.fat, recipeId = recipe.id,
+                    addedBy = byName.takeIf { target != userId }))
+            }
         }
-        events.emit(Events.LOG, userId = userId)
+        targets.keys.forEach { events.emit(Events.LOG, userId = it) }
+    }
+
+    /** Menge je Person: eigene zuerst; mehrfach genannte Personen werden zusammengezählt, Mengen ≤ 0 entfallen. */
+    private fun targets(userId: Long, own: Double, others: List<Portion>): Map<Long, Double> {
+        val result = LinkedHashMap<Long, Double>()
+        (listOf(Portion(userId, own)) + others).forEach { p ->
+            if (p.amount > 0 && p.amount.isFinite()) result[p.userId] = (result[p.userId] ?: 0.0) + p.amount
+        }
+        return result
+    }
+
+    private fun Tx.checkUsers(ids: Collection<Long>) {
+        ids.forEach { id ->
+            if ((queryOne("SELECT COUNT(*) FROM users WHERE id = ?", id) { it.getInt(1) } ?: 0) == 0) {
+                throw BadRequest("Diese Person gibt es nicht (mehr)")
+            }
+        }
     }
 
     fun logQuick(userId: Long, day: Long, name: String, n: Nutrition) {
@@ -369,13 +409,14 @@ class TrackingStore(
         val x = NutritionExtra.orNull(e.extra)
         insert(
             "INSERT INTO log_entries (user_id, day, time, name, amount, amount_unit, kcal, protein, carbs, fat, " +
-                "food_id, recipe_id, sat_fat, mono_fat, poly_fat, sugar, fiber, salt, nutriscore, nova) " +
+                "food_id, recipe_id, sat_fat, mono_fat, poly_fat, sugar, fiber, salt, nutriscore, nova, added_by) " +
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, " +
-                "(SELECT id FROM foods WHERE id = ?), (SELECT id FROM recipes WHERE id = ?), ?, ?, ?, ?, ?, ?, ?, ?)",
+                "(SELECT id FROM foods WHERE id = ?), (SELECT id FROM recipes WHERE id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             userId, e.day, if (e.time > 0) e.time else System.currentTimeMillis(), e.name, e.amount, e.amountUnit,
             e.kcal, e.protein, e.carbs, e.fat, e.foodId, e.recipeId,
             x?.saturatedFat, x?.monounsaturatedFat, x?.polyunsaturatedFat, x?.sugar, x?.fiber, x?.salt,
             e.nutriScore?.lowercase()?.takeIf { it in NUTRI_SCORES }, e.nova?.takeIf { it in 1..4 },
+            e.addedBy?.trim()?.ifEmpty { null },
         )
     }
 
@@ -568,6 +609,7 @@ class TrackingStore(
             extra = extra(rs, "sat_fat", "mono_fat", "poly_fat", "sugar", "fiber", "salt"),
             nutriScore = rs.getString("nutriscore"),
             nova = rs.getLongOrNull("nova")?.toInt(),
+            addedBy = rs.getString("added_by"),
         )
 
         private fun extra(rs: ResultSet, vararg columns: String): NutritionExtra? = NutritionExtra.orNull(

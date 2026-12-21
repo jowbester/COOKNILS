@@ -10,7 +10,8 @@
   import { router } from '../lib/router.svelte.ts'
   import { store } from '../lib/store.svelte.ts'
   import TrackRecipeDialog from '../lib/TrackRecipeDialog.svelte'
-  import type { Food, Recipe } from '../lib/types.ts'
+  import { trackedText } from '../lib/split.svelte.ts'
+  import type { Food, Portion, Recipe } from '../lib/types.ts'
 
   const day = store.trackingDay
   let food = $state<Food | null>(null)
@@ -23,13 +24,13 @@
     router.back('/tracking')
   }
 
-  async function logFood(grams: number) {
+  async function logFood(grams: number, others: Portion[]) {
     const f = food
     food = null
     if (!f) return
     try {
-      await api.post('/api/log/food', { day, food: f, grams })
-      done(`${foodName(f)}: ${formatNumber(per100(per100Of(f), grams).kcal)} kcal eingetragen`)
+      await api.post('/api/log/food', { day, food: f, grams, others })
+      done(`${foodName(f)}: ${trackedText(per100(per100Of(f), grams).kcal, others)}`)
     } catch (e) {
       store.show(errorText(e))
     }
@@ -45,13 +46,13 @@
     }
   }
 
-  async function logRecipe(percent: number, d: number) {
+  async function logRecipe(percent: number, d: number, others: Portion[]) {
     const r = recipe
     recipe = null
     if (!r?.effectiveNutrition) return
     try {
-      await api.post('/api/log/recipe', { day: d, recipeId: r.id, percent })
-      done(`${formatNumber(r.effectiveNutrition.kcal * r.servings * (percent / 100))} kcal eingetragen (${dayLabel(d)})`)
+      await api.post('/api/log/recipe', { day: d, recipeId: r.id, percent, others })
+      done(trackedText(r.effectiveNutrition.kcal * r.servings * (percent / 100), others, ` (${dayLabel(d)})`))
     } catch (e) {
       store.show(errorText(e))
     }
@@ -98,6 +99,7 @@
     confirmLabel="Eintragen"
     favorite={food.favorite}
     ontogglefavorite={toggleFavorite}
+    share
     onclose={() => (food = null)}
     onconfirm={logFood}
   />

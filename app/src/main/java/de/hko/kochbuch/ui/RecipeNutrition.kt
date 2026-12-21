@@ -164,12 +164,13 @@ fun RecipeNutritionSection(
             whole = whole,
             servings = servings,
             servingsLabel = recipe.servingsLabel,
+            people = rememberPeople(container),
             onDismiss = { track = false },
-            onConfirm = { percent, day ->
+            onConfirm = { percent, day, others ->
                 track = false
                 scope.launchSafe {
-                    container.tracking.logRecipe(day, recipe, percent, servings)
-                    onTracked("${formatNumber(whole.kcal * percent / 100)} kcal eingetragen (${dayLabel(day)})")
+                    container.tracking.logRecipe(day, recipe, percent, servings, others)
+                    onTracked(trackedText(whole.kcal * percent / 100, others, day))
                 }
             },
         )
@@ -313,7 +314,7 @@ fun IngredientNutritionScreen(
             confirmLabel = "Übernehmen",
             hint = "Laut Rezept: ${ing.raw}",
             onDismiss = { changing = null },
-            onConfirm = { grams ->
+            onConfirm = { grams, _ ->
                 changing = null
                 scope.launchSafe { container.tracking.linkIngredient(recipeId, ing, food, grams) }
             },

@@ -40,6 +40,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import de.hko.kochbuch.api.Portion
 import de.hko.kochbuch.data.FoodEntity
 import de.hko.kochbuch.domain.Nutrition
 import de.hko.kochbuch.domain.formatNumber
@@ -119,12 +120,14 @@ fun DecimalField(
     label: String,
     modifier: Modifier = Modifier,
     suffix: String? = null,
+    enabled: Boolean = true,
 ) {
     OutlinedTextField(
         value = value,
         onValueChange = { v -> onChange(v.filter { it.isDigit() || it == ',' || it == '.' }.take(8)) },
         label = { Text(label) },
         singleLine = true,
+        enabled = enabled,
         suffix = suffix?.let { { Text(it) } },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         modifier = modifier,
@@ -145,11 +148,19 @@ fun AmountDialog(
     /** Favoriten-Stern anzeigen, wenn gesetzt */
     isFavorite: Boolean = false,
     onToggleFavorite: (() -> Unit)? = null,
+    /** Personen, für die mit eingetragen werden kann (leer = nicht anbieten) */
+    people: List<Person> = emptyList(),
     onDismiss: () -> Unit,
-    onConfirm: (Double) -> Unit,
+    /** eigene Menge (0 = nur für andere) und Mengen für andere Personen */
+    onConfirm: (grams: Double, others: List<Portion>) -> Unit,
 ) {
+    val split = rememberSplitState(people)
     var grams by remember { mutableStateOf((initialGrams ?: food.servingGrams ?: 100.0).inputText()) }
     val g = parseDecimal(grams)
+    fun setGrams(v: String) {
+        grams = v
+        if (split.active) split.spread(parseDecimal(v))
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -177,30 +188,38 @@ fun AmountDialog(
                     Text(it, style = MaterialTheme.typography.bodySmall)
                 }
                 Spacer(Modifier.height(12.dp))
-                DecimalField(grams, { grams = it }, "Menge", Modifier.fillMaxWidth(), suffix = "g")
+                DecimalField(grams, ::setGrams, if (split.active) "Gesamtmenge" else "Menge", Modifier.fillMaxWidth(), suffix = "g")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val portion = food.servingGrams
                     if (portion != null) {
                         listOf(0.5, 1.0, 2.0).forEach { f ->
                             FilterChip(
                                 selected = g == portion * f,
-                                onClick = { grams = (portion * f).inputText() },
+                                onClick = { setGrams((portion * f).inputText()) },
                                 label = { Text("${formatNumber(f, 1)} Portion (${formatNumber(portion * f)} g)") },
                             )
                         }
                     }
                     listOf(50.0, 100.0, 200.0).forEach { v ->
-                        FilterChip(selected = g == v, onClick = { grams = v.inputText() }, label = { Text("${v.toInt()} g") })
+                        FilterChip(selected = g == v, onClick = { setGrams(v.inputText()) }, label = { Text("${v.toInt()} g") })
                     }
                 }
-                if (g != null) {
-                    Spacer(Modifier.height(12.dp))
-                    NutritionValues(Nutrition.per100(food.per100, g))
+                Spacer(Modifier.height(8.dp))
+                SplitSection(split, g, "g") { food.per100.kcal * it / 100 }
+                // Vorschau: bei Aufteilung die eigene Menge
+                val shown = if (split.active) split.own.takeIf { it > 0 } else g
+                if (shown != null) {
+                    Spacer(Modifier.height(8.dp))
+                    if (split.active) Text("Deine Menge: ${formatNumber(shown)} g", style = MaterialTheme.typography.labelMedium)
+                    NutritionValues(Nutrition.per100(food.per100, shown))
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = { g?.let(onConfirm) }, enabled = g != null && g > 0) { Text(confirmLabel) }
+            TextButton(
+                onClick = { if (split.active) onConfirm(split.own, split.others) else g?.let { onConfirm(it, emptyList()) } },
+                enabled = if (split.active) split.valid else g != null && g > 0,
+            ) { Text(confirmLabel) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Abbrechen") } },
     )
@@ -273,15 +292,23 @@ fun TrackRecipeDialog(
     whole: Nutrition,
     servings: Int,
     servingsLabel: String,
+    /** Personen, für die mit eingetragen werden kann (leer = nicht anbieten) */
+    people: List<Person> = emptyList(),
     onDismiss: () -> Unit,
-    onConfirm: (percent: Double, day: Long) -> Unit,
+    /** eigener Anteil (0 = nur für andere), Tag und Anteile anderer Personen, jeweils in % des ganzen Rezepts */
+    onConfirm: (percent: Double, day: Long, others: List<Portion>) -> Unit,
 ) {
     val onePortion = 100f / servings.coerceAtLeast(1)
+    val split = rememberSplitState(people)
     var percent by remember { mutableFloatStateOf(onePortion.coerceAtMost(100f)) }
+    fun setPercent(v: Float) {
+        percent = v
+        if (split.active) split.spread(v.toDouble())
+    }
     var yesterday by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Wie viel hast du gegessen?") },
+        title = { Text(if (split.active) "Wie viel wurde gegessen?" else "Wie viel hast du gegessen?") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(title, style = MaterialTheme.typography.titleSmall)
@@ -303,7 +330,7 @@ fun TrackRecipeDialog(
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Slider(value = percent, onValueChange = { percent = (it).roundToInt().toFloat() }, valueRange = 1f..100f)
+                Slider(value = percent, onValueChange = { setPercent(it.roundToInt().toFloat()) }, valueRange = 1f..100f)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val options = buildList {
                         if (servings > 1) {
@@ -315,13 +342,18 @@ fun TrackRecipeDialog(
                     options.forEach { (label, value) ->
                         FilterChip(
                             selected = (percent - value).let { it < 0.5f && it > -0.5f },
-                            onClick = { percent = value.coerceIn(1f, 100f) },
+                            onClick = { setPercent(value.coerceIn(1f, 100f)) },
                             label = { Text(label) },
                         )
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                NutritionValues(whole * (percent / 100.0))
+                SplitSection(split, percent.toDouble(), "%") { whole.kcal * it / 100 }
+                val shown = if (split.active) split.own.takeIf { it > 0 } else percent.toDouble()
+                if (shown != null) {
+                    if (split.active) Text("Dein Anteil: ${formatNumber(shown, 1)} %", style = MaterialTheme.typography.labelMedium)
+                    NutritionValues(whole * (shown / 100.0))
+                }
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected = !yesterday, onClick = { yesterday = false }, label = { Text("Heute") })
@@ -330,10 +362,14 @@ fun TrackRecipeDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = {
-                val today = LocalDate.now().toEpochDay()
-                onConfirm(percent.toDouble(), if (yesterday) today - 1 else today)
-            }) { Text("Tracken") }
+            TextButton(
+                enabled = !split.active || split.valid,
+                onClick = {
+                    val today = LocalDate.now().toEpochDay()
+                    val day = if (yesterday) today - 1 else today
+                    if (split.active) onConfirm(split.own, day, split.others) else onConfirm(percent.toDouble(), day, emptyList())
+                },
+            ) { Text("Tracken") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Abbrechen") } },
     )

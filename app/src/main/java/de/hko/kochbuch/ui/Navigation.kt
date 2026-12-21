@@ -165,16 +165,16 @@ fun AppNavigation(container: AppContainer) {
                     forDiary = true,
                 ),
                 onBack = { nav.popBackStack() },
-                onConfirm = { food, grams ->
-                    container.tracking.logFood(day, food, grams)
+                onConfirm = { food, grams, others ->
+                    container.tracking.logFood(day, food, grams, others)
                     nav.popBackStack()
                 },
                 onQuick = { name, n ->
                     container.tracking.logQuick(day, name, n)
                     nav.popBackStack()
                 },
-                onRecipe = { recipe, _, percent, chosenDay ->
-                    container.tracking.logRecipe(chosenDay, recipe, percent, recipe.servings)
+                onRecipe = { recipe, _, percent, chosenDay, others ->
+                    container.tracking.logRecipe(chosenDay, recipe, percent, recipe.servings, others)
                     container.trackingDay.value = chosenDay
                     nav.popBackStack()
                 },
@@ -231,7 +231,7 @@ fun AppNavigation(container: AppContainer) {
                         amountHint = "Laut Rezept: ${ing.raw}",
                     ),
                     onBack = { nav.popBackStack() },
-                    onConfirm = { food, grams ->
+                    onConfirm = { food, grams, _ ->
                         container.tracking.linkIngredient(id, ing, food, grams)
                         nav.popBackStack()
                     },

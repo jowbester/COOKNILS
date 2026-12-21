@@ -246,6 +246,67 @@ class ServerTest {
     }
 
     @Test
+    fun trackForOthers() = test { client ->
+        val nils = client.setupAdmin()
+        val caroUser = client.postJson<User>("/api/users", nils, NewUser("Caro", "passwort1"))
+        val caro = client.login("Caro", "passwort1")
+        val today = 20_000L
+
+        // 400-g-Packung Hähnchen: je 200 g für Nils und Caro
+        val chicken = Food(name = "Hähnchenbrust", barcode = "400", source = Food.SOURCE_OFF, kcal100 = 110.0, protein100 = 23.0)
+        client.postJson<Unit>(
+            "/api/log/food", nils,
+            LogFoodInput(today, chicken, 200.0, others = listOf(de.hko.kochbuch.api.Portion(caroUser.id, 200.0))),
+        )
+        val own = client.get("/api/log?day=$today") { bearerAuth(nils) }.body<List<LogEntry>>().single()
+        assertEquals(220.0, own.kcal, 0.01)
+        assertNull(own.addedBy)
+        val forCaro = client.get("/api/log?day=$today") { bearerAuth(caro) }.body<List<LogEntry>>().single()
+        assertEquals(220.0, forCaro.kcal, 0.01)
+        assertEquals("Nils", forCaro.addedBy)
+        assertEquals(own.foodId, forCaro.foodId)
+        // Bei Caro unter „zuletzt verwendet“
+        assertTrue(client.get("/api/foods?list=recent") { bearerAuth(caro) }.body<List<Food>>().any { it.id == forCaro.foodId })
+
+        // Caro passt ihren Eintrag an und kann ihn löschen; Nils kann Caros Eintrag nicht ändern
+        client.putJson("/api/log/${forCaro.id}/amount", nils, mapOf("amount" to 50.0))
+        assertEquals(200.0, client.get("/api/log?day=$today") { bearerAuth(caro) }.body<List<LogEntry>>().single().amount, 0.01)
+        assertEquals(HttpStatusCode.NoContent, client.putJson("/api/log/${forCaro.id}/amount", caro, mapOf("amount" to 150.0)).status)
+        assertEquals(165.0, client.get("/api/log?day=$today") { bearerAuth(caro) }.body<List<LogEntry>>().single().kcal, 0.01)
+        assertEquals(HttpStatusCode.NoContent, client.delete("/api/log/${forCaro.id}") { bearerAuth(caro) }.status)
+        assertTrue(client.get("/api/log?day=$today") { bearerAuth(caro) }.body<List<LogEntry>>().isEmpty())
+
+        // Nur für Caro eintragen (eigene Menge 0)
+        client.postJson<Unit>("/api/log/food", nils, LogFoodInput(today, chicken, 0.0, listOf(de.hko.kochbuch.api.Portion(caroUser.id, 100.0))))
+        assertEquals(1, client.get("/api/log?day=$today") { bearerAuth(nils) }.body<List<LogEntry>>().size)
+        assertEquals(110.0, client.get("/api/log?day=$today") { bearerAuth(caro) }.body<List<LogEntry>>().single().kcal, 0.01)
+
+        // Unbekannte Person
+        assertEquals(
+            HttpStatusCode.BadRequest,
+            client.post("/api/log/food") {
+                bearerAuth(nils); contentType(ContentType.Application.Json)
+                setBody(LogFoodInput(today, chicken, 100.0, listOf(de.hko.kochbuch.api.Portion(999, 100.0))))
+            }.status,
+        )
+
+        // Rezept: Nils 40 %, Caro 35 % des ganzen Rezepts
+        val recipeId = client.postJson<IdResponse>(
+            "/api/recipes", nils,
+            RecipeInput(title = "Curry", servings = 4, nutrition = Nutrition(500.0, 30.0, 50.0, 20.0), ingredients = listOf("1 Huhn")),
+        ).id
+        client.postJson<Unit>(
+            "/api/log/recipe", nils,
+            LogRecipeInput(today, recipeId, 40.0, others = listOf(de.hko.kochbuch.api.Portion(caroUser.id, 35.0))),
+        )
+        val curryCaro = client.get("/api/log?day=$today") { bearerAuth(caro) }.body<List<LogEntry>>().single { it.recipeId == recipeId }
+        assertEquals(700.0, curryCaro.kcal, 0.01) // 35 % von 4 × 500 kcal
+        assertEquals("Nils", curryCaro.addedBy)
+        val curryNils = client.get("/api/log?day=$today") { bearerAuth(nils) }.body<List<LogEntry>>().single { it.recipeId == recipeId }
+        assertEquals(800.0, curryNils.kcal, 0.01)
+    }
+
+    @Test
     fun basicFoodsFromBls() = test { client ->
         val nils = client.setupAdmin()
         val today = 20_000L

@@ -5,7 +5,9 @@
   import Modal from './Modal.svelte'
   import Scores from './Scores.svelte'
   import NutritionView from './Nutrition.svelte'
-  import type { Food } from './types.ts'
+  import { Split } from './split.svelte.ts'
+  import SplitSection from './SplitSection.svelte'
+  import type { Food, Portion } from './types.ts'
 
   let {
     food,
@@ -15,6 +17,7 @@
     hint,
     favorite,
     ontogglefavorite,
+    share = false,
     onclose,
     onconfirm,
   }: {
@@ -25,13 +28,32 @@
     hint?: string
     favorite?: boolean
     ontogglefavorite?: () => void
+    /** Mittracken für andere Personen anbieten */
+    share?: boolean
     onclose: () => void
-    onconfirm: (grams: number) => void
+    /** eigene Menge (0 = nur für andere) und Mengen für andere Personen */
+    onconfirm: (grams: number, others: Portion[]) => void
   } = $props()
 
   // svelte-ignore state_referenced_locally
+  const split = share ? new Split() : null
+  // svelte-ignore state_referenced_locally
   let grams = $state(inputText(initialGrams ?? food.servingGrams ?? 100))
   const g = $derived(parseDecimal(grams))
+  const splitting = $derived(split?.active ?? false)
+  const shown = $derived(splitting ? (split!.own > 0 ? split!.own : null) : g)
+  const canConfirm = $derived(splitting ? split!.valid : !!g && g > 0)
+
+  function setGrams(v: string) {
+    grams = v
+    if (split?.active) split.spread(parseDecimal(v))
+  }
+
+  function confirm() {
+    if (!canConfirm) return
+    if (split?.active) onconfirm(split.own, split.others)
+    else if (g) onconfirm(g, [])
+  }
   const portion = $derived(food.servingGrams ?? null)
   const extraLine = $derived.by(() => {
     const x = food.extra100
@@ -67,32 +89,38 @@
   {#if extraLine}<div class="muted small">{extraLine}</div>{/if}
   {#if hint}<p class="small">{hint}</p>{/if}
   <label class="field amount">
-    <span>Menge (g)</span>
+    <span>{splitting ? 'Gesamtmenge (g)' : 'Menge (g)'}</span>
     <input
       type="text"
       inputmode="decimal"
-      bind:value={grams}
-      onkeydown={(e) => e.key === 'Enter' && g && g > 0 && onconfirm(g)}
+      bind:value={() => grams, setGrams}
+      onkeydown={(e) => e.key === 'Enter' && confirm()}
     />
   </label>
   <div class="chips wrap">
     {#if portion}
       {#each [0.5, 1, 2] as f (f)}
-        <button class={['chip', { selected: g === portion * f }]} onclick={() => (grams = inputText(portion * f))}>
+        <button class={['chip', { selected: g === portion * f }]} onclick={() => setGrams(inputText(portion * f))}>
           {formatNumber(f, 1)} Portion ({formatNumber(portion * f)} g)
         </button>
       {/each}
     {/if}
     {#each [50, 100, 200] as v (v)}
-      <button class={['chip', { selected: g === v }]} onclick={() => (grams = String(v))}>{v} g</button>
+      <button class={['chip', { selected: g === v }]} onclick={() => setGrams(String(v))}>{v} g</button>
     {/each}
   </div>
-  {#if g}
-    <div class="preview"><NutritionView n={per100(per100Of(food), g)} /></div>
+  {#if split}
+    <SplitSection {split} total={g} unit="g" kcalOf={(a) => per100(per100Of(food), a).kcal} />
+  {/if}
+  {#if shown}
+    <div class="preview">
+      {#if splitting}<div class="small muted">Deine Menge: {formatNumber(shown)} g</div>{/if}
+      <NutritionView n={per100(per100Of(food), shown)} />
+    </div>
   {/if}
   {#snippet actions()}
     <button class="btn text" onclick={onclose}>Abbrechen</button>
-    <button class="btn text" disabled={!g || g <= 0} onclick={() => g && onconfirm(g)}>{confirmLabel}</button>
+    <button class="btn text" disabled={!canConfirm} onclick={confirm}>{confirmLabel}</button>
   {/snippet}
 </Modal>
 

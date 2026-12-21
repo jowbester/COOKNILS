@@ -170,7 +170,7 @@
             <span class="grow">
               <span class="title">{e.name} <Scores nutriScore={e.nutriScore} nova={e.nova} /></span>
               <span class="sub">
-                {[amountText(e), `E ${gramText(e.protein)} · KH ${gramText(e.carbs)} · F ${gramText(e.fat)}`].filter(Boolean).join(' · ')}
+                {[amountText(e), e.addedBy ? `von ${e.addedBy}` : '', `E ${gramText(e.protein)} · KH ${gramText(e.carbs)} · F ${gramText(e.fat)}`].filter(Boolean).join(' · ')}
               </span>
             </span>
             <strong class="kcal">{kcalText(e.kcal)}</strong>
@@ -187,6 +187,7 @@
   {const e = $derived(editing)}
   <Modal title={e.name} onclose={() => (editing = null)}>
     <div class="stack">
+      {#if e.addedBy}<div class="small muted">Eingetragen von {e.addedBy}</div>{/if}
       {#if editable}
         <label class="field">
           <span>{e.amountUnit === 'g' ? 'Menge (g)' : 'Anteil vom Rezept (%)'}</span>

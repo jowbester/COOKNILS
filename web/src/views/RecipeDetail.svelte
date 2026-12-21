@@ -25,7 +25,8 @@
   import Stepper from '../lib/Stepper.svelte'
   import { store } from '../lib/store.svelte.ts'
   import TrackRecipeDialog from '../lib/TrackRecipeDialog.svelte'
-  import type { RecipeNutrition } from '../lib/types.ts'
+  import { trackedText } from '../lib/split.svelte.ts'
+  import type { Portion, RecipeNutrition } from '../lib/types.ts'
 
   let { id }: { id: string } = $props()
 
@@ -131,13 +132,13 @@
     if (res === 'copied') store.show('Liste in die Zwischenablage kopiert')
   }
 
-  async function track(percent: number, day: number) {
+  async function track(percent: number, day: number, others: Portion[]) {
     if (!r || !nutrition?.perServing) return
     trackOpen = false
     try {
-      await api.post('/api/log/recipe', { day, recipeId: id, percent, servings })
+      await api.post('/api/log/recipe', { day, recipeId: id, percent, servings, others })
       const kcal = nutrition.perServing.kcal * servings * (percent / 100)
-      store.show(`${formatNumber(kcal)} kcal eingetragen (${dayLabel(day)})`)
+      store.show(trackedText(kcal, others, ` (${dayLabel(day)})`))
     } catch (e) {
       store.show(errorText(e))
     }

@@ -8,7 +8,8 @@
   import Stepper from '../lib/Stepper.svelte'
   import { store } from '../lib/store.svelte.ts'
   import TrackRecipeDialog from '../lib/TrackRecipeDialog.svelte'
-  import type { Nutrition, RecipeNutrition } from '../lib/types.ts'
+  import { trackedText } from '../lib/split.svelte.ts'
+  import type { Nutrition, Portion, RecipeNutrition } from '../lib/types.ts'
 
   let { id }: { id: string } = $props()
 
@@ -60,13 +61,13 @@
     }
   }
 
-  async function track(percent: number, day: number) {
+  async function track(percent: number, day: number, others: Portion[]) {
     const n = perServing
     perServing = null
     if (!n) return
     try {
-      await api.post('/api/log/recipe', { day, recipeId: id, percent, servings })
-      store.show(`${formatNumber(n.kcal * servings * (percent / 100))} kcal eingetragen (${dayLabel(day)})`)
+      await api.post('/api/log/recipe', { day, recipeId: id, percent, servings, others })
+      store.show(trackedText(n.kcal * servings * (percent / 100), others, ` (${dayLabel(day)})`))
     } catch (e) {
       store.show(errorText(e))
     }
