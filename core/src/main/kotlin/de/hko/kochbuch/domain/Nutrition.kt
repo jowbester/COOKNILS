@@ -177,3 +177,43 @@ object RecipeNutritionCalc {
         return Result(total, mapped, real.size)
     }
 }
+
+/**
+ * Zutatenliste aus getrackten Lebensmitteln: gleiche Lebensmittel werden zusammengezählt,
+ * jede Zeile lautet „200 g Name“ und ist dem Lebensmittel mit genau dieser Grammzahl zugeordnet.
+ */
+object RecipeFromFoods {
+    data class Item(val foodId: Long, val name: String, val grams: Double)
+
+    data class Line(
+        val text: String,
+        /** Schlüssel der Zuordnung, siehe [GramEstimator.key] */
+        val key: String,
+        val foodId: Long,
+        val gramsPerUnit: Double,
+    )
+
+    fun build(items: List<Item>): List<Line> {
+        // Reihenfolge wie eingetragen, gleiche Lebensmittel zusammen
+        val merged = LinkedHashMap<Long, Item>()
+        items.filter { it.grams > 0 && it.grams.isFinite() }.forEach { item ->
+            val old = merged[item.foodId]
+            merged[item.foodId] = old?.copy(grams = old.grams + item.grams) ?: item
+        }
+        val usedKeys = HashSet<String>()
+        return merged.values.map { item ->
+            val base = item.name.trim().replace(Regex("\\s+"), " ").trimEnd(':').ifEmpty { "Lebensmittel" }
+            // Gleich benannte, aber verschiedene Lebensmittel bekommen eigene Schlüssel
+            var n = 1
+            var line: String
+            var ing: Ingredient
+            do {
+                val name = if (n == 1) base else "$base ($n)"
+                line = "${formatNumber(item.grams, 1)} g $name"
+                ing = IngredientParser.parse(line)
+                n++
+            } while (!usedKeys.add(GramEstimator.key(ing)))
+            Line(line, GramEstimator.key(ing), item.foodId, item.grams / GramEstimator.units(ing))
+        }
+    }
+}

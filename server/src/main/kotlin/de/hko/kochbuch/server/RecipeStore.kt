@@ -3,12 +3,14 @@ package de.hko.kochbuch.server
 import de.hko.kochbuch.api.Category
 import de.hko.kochbuch.api.PlanEntry
 import de.hko.kochbuch.api.Recipe
+import de.hko.kochbuch.api.RecipeFromLogInput
 import de.hko.kochbuch.api.RecipeInput
 import de.hko.kochbuch.api.ShoppingItem
 import de.hko.kochbuch.api.ShoppingRecipe
 import de.hko.kochbuch.api.ShoppingState
 import de.hko.kochbuch.domain.CategoryGuesser
 import de.hko.kochbuch.domain.Nutrition
+import de.hko.kochbuch.domain.RecipeFromFoods
 import de.hko.kochbuch.domain.ShoppingList
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
@@ -114,6 +116,40 @@ class RecipeStore(
         images.delete(oldImage)
         events.emit(Events.RECIPES)
         return recipeId
+    }
+
+    /**
+     * Legt aus eigenen Tagebucheinträgen ein Rezept an: jede Zutat ist schon dem getrackten
+     * Lebensmittel zugeordnet, die Nährwerte stimmen also sofort. Gibt die ID zurück.
+     */
+    fun createFromLog(userId: Long, input: RecipeFromLogInput): String {
+        if (input.title.isBlank()) throw BadRequest("Bitte einen Namen für das Rezept angeben")
+        if (input.servings !in 1..100) throw BadRequest("Bitte zwischen 1 und 100 Portionen angeben")
+        val lines = db.tx {
+            val entries = tracking.ownEntries(userId, input.entryIds)
+            if (entries.size != input.entryIds.toSet().size) throw NotFound("Eintrag nicht gefunden")
+            val items = entries.map { e ->
+                val foodId = e.foodId?.takeIf { e.amountUnit == "g" && e.amount > 0 }
+                    ?: throw BadRequest("„${e.name}“ ist kein Lebensmittel mit Grammangabe und kann nicht ins Rezept")
+                val food = tracking.food(userId, foodId) ?: throw BadRequest("Das Lebensmittel „${e.name}“ gibt es nicht mehr")
+                RecipeFromFoods.Item(foodId, food.displayName, e.amount)
+            }
+            RecipeFromFoods.build(items)
+        }
+        if (lines.isEmpty()) throw BadRequest("Bitte mindestens ein Lebensmittel auswählen")
+        return db.tx {
+            val id = save(
+                userId, null,
+                RecipeInput(
+                    title = input.title,
+                    servings = input.servings,
+                    ingredients = lines.map { it.text },
+                    categoryIds = input.categoryIds,
+                ),
+            )
+            lines.forEach { tracking.putIngredientLink(id, it.key, it.foodId, it.gramsPerUnit) }
+            id
+        }
     }
 
     /** Backup-Import: Rezept 1:1 übernehmen (Zeitstempel bleiben erhalten). */

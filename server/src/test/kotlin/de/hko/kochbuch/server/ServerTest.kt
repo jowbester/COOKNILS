@@ -307,6 +307,57 @@ class ServerTest {
     }
 
     @Test
+    fun recipeFromTrackedFoods() = test { client ->
+        val nils = client.setupAdmin()
+        client.postJson<User>("/api/users", nils, NewUser("Anna", "passwort1"))
+        val anna = client.login("Anna", "passwort1")
+        val today = 20_000L
+
+        val oats = Food(name = "Haferflocken", kcal100 = 370.0, protein100 = 13.0, carbs100 = 59.0, fat100 = 7.0)
+        val milk = Food(name = "Milch", brand = "Weide", kcal100 = 64.0, protein100 = 3.4, carbs100 = 4.8, fat100 = 3.5)
+        client.postJson<Unit>("/api/log/food", nils, LogFoodInput(today, oats, 60.0))
+        client.postJson<Unit>("/api/log/food", nils, LogFoodInput(today, milk, 200.0))
+        val oatsId = client.get("/api/log?day=$today") { bearerAuth(nils) }.body<List<LogEntry>>().first().foodId!!
+        client.postJson<Unit>("/api/log/food", nils, LogFoodInput(today, oats.copy(id = oatsId), 20.5))
+        client.postJson<Unit>("/api/log/quick", nils, de.hko.kochbuch.api.LogQuickInput(today, "Keks", Nutrition(50.0)))
+        val day = client.get("/api/log?day=$today") { bearerAuth(nils) }.body<List<LogEntry>>()
+        val foods = day.filter { it.foodId != null }
+        val tracked = foods.sumOf { it.kcal }
+
+        val id = client.postJson<IdResponse>(
+            "/api/recipes/from-log", nils,
+            de.hko.kochbuch.api.RecipeFromLogInput(foods.map { it.id }, "Porridge", servings = 1),
+        ).id
+        val recipe = client.get("/api/recipes/$id") { bearerAuth(anna) }.body<Recipe>()
+        assertEquals("Porridge", recipe.title)
+        // Gleiche Lebensmittel zusammengezählt, Reihenfolge wie eingetragen
+        assertEquals(listOf("80,5 g Haferflocken", "200 g Milch (Weide)"), recipe.ingredients)
+        assertEquals(tracked, recipe.effectiveNutrition!!.kcal, 0.01)
+        val nutrition = client.get("/api/recipes/$id/nutrition") { bearerAuth(nils) }.body<RecipeNutrition>()
+        assertEquals(2, nutrition.mapped)
+        assertEquals(foods.sumOf { it.protein }, nutrition.perServing!!.protein, 0.01)
+
+        // Später ergänzen wie jedes andere Rezept: Zuordnungen bleiben
+        client.putJson("/api/recipes/$id", nils, recipe.toInput().copy(steps = listOf("Alles aufkochen"), baseUpdatedAt = recipe.updatedAt))
+        assertEquals(tracked, client.get("/api/recipes/$id") { bearerAuth(nils) }.body<Recipe>().effectiveNutrition!!.kcal, 0.01)
+
+        // Zwei Portionen: Werte pro Portion halbiert
+        val twoId = client.postJson<IdResponse>(
+            "/api/recipes/from-log", nils, de.hko.kochbuch.api.RecipeFromLogInput(foods.map { it.id }, "Für zwei", servings = 2),
+        ).id
+        assertEquals(tracked / 2, client.get("/api/recipes/$twoId") { bearerAuth(nils) }.body<Recipe>().effectiveNutrition!!.kcal, 0.01)
+
+        // Schnelleinträge haben keine Grammangabe, fremde Einträge sind tabu
+        suspend fun status(token: String, ids: List<Long>) = client.post("/api/recipes/from-log") {
+            bearerAuth(token); contentType(ContentType.Application.Json)
+            setBody(de.hko.kochbuch.api.RecipeFromLogInput(ids, "X"))
+        }.status
+        assertEquals(HttpStatusCode.BadRequest, status(nils, day.map { it.id }))
+        assertEquals(HttpStatusCode.NotFound, status(anna, foods.map { it.id }))
+        assertEquals(HttpStatusCode.BadRequest, status(nils, emptyList()))
+    }
+
+    @Test
     fun basicFoodsFromBls() = test { client ->
         val nils = client.setupAdmin()
         val today = 20_000L

@@ -401,6 +401,13 @@ class TrackingStore(
         true
     }
 
+    /** Eigene Einträge mit diesen IDs, in der Reihenfolge, in der sie eingetragen wurden. */
+    fun ownEntries(userId: Long, ids: Collection<Long>): List<LogEntry> = db.tx {
+        ids.toSet().mapNotNull { id ->
+            queryOne("SELECT * FROM log_entries WHERE id = ? AND user_id = ?", id, userId) { toLog(it) }
+        }.sortedWith(compareBy({ it.day }, { it.time }, { it.id }))
+    }
+
     private fun Tx.ownEntry(userId: Long, id: Long): LogEntry =
         queryOne("SELECT * FROM log_entries WHERE id = ? AND user_id = ?", id, userId) { toLog(it) }
             ?: throw NotFound("Eintrag nicht gefunden")

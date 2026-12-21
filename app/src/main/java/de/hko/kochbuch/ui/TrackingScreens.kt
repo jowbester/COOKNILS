@@ -1,5 +1,6 @@
 package de.hko.kochbuch.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -30,14 +31,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Fastfood
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
@@ -65,6 +69,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -105,6 +110,7 @@ fun TrackingScreen(
     onGoals: () -> Unit,
     onFoods: () -> Unit,
     onOpenRecipe: (String) -> Unit,
+    onRecipeCreated: (String) -> Unit = onOpenRecipe,
 ) {
     val tracking = container.tracking
     val day by container.trackingDay.collectAsState()
@@ -114,8 +120,15 @@ fun TrackingScreen(
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var editing by remember { mutableStateOf<LogEntry?>(null) }
+    // Auswahl für „Rezept daraus“ (null = keine Auswahl aktiv); gilt nur für den angezeigten Tag
+    var selected by remember(day) { mutableStateOf<Set<Long>?>(null) }
+    var recipeDialog by remember { mutableStateOf(false) }
+    var creating by remember { mutableStateOf(false) }
 
     val total = remember(entries) { entries.fold(Nutrition.ZERO) { acc, e -> acc + e.nutrition } }
+    val selectedEntries = entries.filter { selected?.contains(it.id) == true }
+
+    BackHandler(enabled = selected != null) { selected = null }
 
     fun delete(entry: LogEntry) {
         scope.launchSafe {
@@ -127,22 +140,41 @@ fun TrackingScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Tracking", fontWeight = FontWeight.SemiBold) },
-                actions = {
-                    IconButton(onClick = onCalendar) { Icon(Icons.Default.CalendarMonth, "Kalender & Verlauf") }
-                    IconButton(onClick = onFoods) { Icon(Icons.Default.Fastfood, "Meine Lebensmittel") }
-                    IconButton(onClick = onGoals) { Icon(Icons.Default.Tune, "Ziele") }
-                },
-            )
+            val sel = selected
+            if (sel != null) {
+                TopAppBar(
+                    title = { Text(if (sel.isEmpty()) "Lebensmittel wählen" else "${sel.size} ausgewählt") },
+                    navigationIcon = {
+                        IconButton(onClick = { selected = null }) { Icon(Icons.Default.Close, "Auswahl beenden") }
+                    },
+                )
+            } else {
+                TopAppBar(
+                    title = { Text("Tracking", fontWeight = FontWeight.SemiBold) },
+                    actions = {
+                        IconButton(onClick = onCalendar) { Icon(Icons.Default.CalendarMonth, "Kalender & Verlauf") }
+                        IconButton(onClick = onFoods) { Icon(Icons.Default.Fastfood, "Meine Lebensmittel") }
+                        IconButton(onClick = onGoals) { Icon(Icons.Default.Tune, "Ziele") }
+                    },
+                )
+            }
         },
         bottomBar = { MainTabsBar(MainTab.TRACKING, onTab) },
         floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = onAdd,
-                icon = { Icon(Icons.Default.Add, null) },
-                text = { Text("Hinzufügen") },
-            )
+            val sel = selected
+            if (sel == null) {
+                ExtendedFloatingActionButton(
+                    onClick = onAdd,
+                    icon = { Icon(Icons.Default.Add, null) },
+                    text = { Text("Hinzufügen") },
+                )
+            } else if (sel.isNotEmpty()) {
+                ExtendedFloatingActionButton(
+                    onClick = { recipeDialog = true },
+                    icon = { Icon(Icons.AutoMirrored.Filled.MenuBook, null) },
+                    text = { Text("Rezept erstellen") },
+                )
+            }
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
@@ -190,10 +222,61 @@ fun TrackingScreen(
                     )
                 }
             } else {
-                item { SectionTitle("Gegessen") }
-                items(entries, key = { it.id }) { e -> LogEntryRow(e) { editing = e } }
+                item {
+                    Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) { SectionTitle("Gegessen") }
+                        if (selected == null && entries.any { it.canGoIntoRecipe }) {
+                            TextButton(onClick = { selected = emptySet() }) {
+                                Icon(Icons.AutoMirrored.Filled.MenuBook, null, Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Rezept daraus")
+                            }
+                        }
+                    }
+                }
+                if (selected != null) {
+                    item {
+                        Text(
+                            "Tippe die Lebensmittel an, die ins Rezept sollen. Mengen und Nährwerte werden übernommen.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+                items(entries, key = { it.id }) { e ->
+                    val sel = selected
+                    if (sel == null) {
+                        LogEntryRow(e) { editing = e }
+                    } else {
+                        LogEntryRow(e, selected = e.id in sel, selectable = e.canGoIntoRecipe) {
+                            selected = if (e.id in sel) sel - e.id else sel + e.id
+                        }
+                    }
+                }
             }
         }
+    }
+
+    if (recipeDialog && selectedEntries.isNotEmpty()) {
+        RecipeFromEntriesDialog(
+            entries = selectedEntries,
+            busy = creating,
+            onDismiss = { recipeDialog = false },
+            onCreate = { title, servings ->
+                creating = true
+                scope.launchSafe {
+                    try {
+                        val id = tracking.recipeFromEntries(selectedEntries, title, servings)
+                        recipeDialog = false
+                        selected = null
+                        onRecipeCreated(id)
+                    } finally {
+                        creating = false
+                    }
+                }
+            },
+        )
     }
 
     editing?.let { entry ->
@@ -248,12 +331,24 @@ private fun amountText(e: LogEntry) = when (e.amountUnit) {
     else -> ""
 }
 
+/** Nur Lebensmittel mit Grammangabe können in ein Rezept übernommen werden. */
+private val LogEntry.canGoIntoRecipe get() = foodId != null && amountUnit == "g" && amount > 0
+
+/**
+ * [selected] = null: normale Zeile; sonst Auswahlmodus mit Häkchen
+ * (nicht auswählbare Einträge sind ausgegraut).
+ */
 @Composable
-private fun LogEntryRow(e: LogEntry, onClick: () -> Unit) {
+private fun LogEntryRow(e: LogEntry, selected: Boolean? = null, selectable: Boolean = true, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().clickable(enabled = selectable, onClick = onClick)
+            .then(if (selectable) Modifier else Modifier.alpha(0.45f))
+            .padding(start = if (selected != null) 4.dp else 16.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (selected != null) {
+            Checkbox(checked = selected, onCheckedChange = null, enabled = selectable, modifier = Modifier.padding(horizontal = 12.dp))
+        }
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -343,6 +438,68 @@ private fun LogEntryDialog(
         dismissButton = {
             if (editable) TextButton(onClick = onDismiss) { Text("Abbrechen") }
         },
+    )
+}
+
+@Composable
+private fun RecipeFromEntriesDialog(
+    entries: List<LogEntry>,
+    busy: Boolean,
+    onDismiss: () -> Unit,
+    onCreate: (title: String, servings: Int) -> Unit,
+) {
+    var title by rememberSaveable { mutableStateOf("") }
+    var servings by rememberSaveable { mutableStateOf(1) }
+    val total = entries.fold(Nutrition.ZERO) { acc, e -> acc + e.nutrition }
+    val perServing = total * (1.0 / servings)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Neues Rezept") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                OutlinedTextField(
+                    title, { title = it },
+                    label = { Text("Name") },
+                    placeholder = { Text("z. B. Porridge") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "Die Mengen ergeben zusammen",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                ServingsStepper(servings, if (servings == 1) "Portion" else "Portionen", { servings = it.coerceIn(1, 100) })
+                Spacer(Modifier.height(8.dp))
+                entries.forEach { e ->
+                    Text(
+                        "• ${formatNumber(e.amount)} g ${e.name}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Pro Portion: ${kcalText(perServing.kcal)} · E ${gramText(perServing.protein)} · " +
+                        "KH ${gramText(perServing.carbs)} · F ${gramText(perServing.fat)}",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Schritte, Bild, Kategorien usw. kannst du danach wie bei jedem Rezept ergänzen.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = title.isNotBlank() && !busy,
+                onClick = { onCreate(title, servings) },
+            ) { Text("Erstellen") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Abbrechen") } },
     )
 }
 

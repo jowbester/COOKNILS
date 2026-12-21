@@ -24,6 +24,7 @@ import de.hko.kochbuch.api.NameInput
 import de.hko.kochbuch.api.NewUser
 import de.hko.kochbuch.api.PasswordChange
 import de.hko.kochbuch.api.PlanInput
+import de.hko.kochbuch.api.RecipeFromLogInput
 import de.hko.kochbuch.api.RecipeInput
 import de.hko.kochbuch.api.ServingsInput
 import de.hko.kochbuch.api.SetupState
@@ -265,6 +266,12 @@ private fun Route.recipeRoutes(app: KochbuchServer) {
         val user = call.user(app)
         val input = call.receive<RecipeInput>()
         call.respond(IdResponse(io { app.recipes.save(user.id, null, input) }))
+    }
+
+    post("/recipes/from-log") {
+        val user = call.user(app)
+        val input = call.receive<RecipeFromLogInput>()
+        call.respond(IdResponse(io { app.recipes.createFromLog(user.id, input) }))
     }
 
     put("/recipes/{id}") {

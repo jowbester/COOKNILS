@@ -6,11 +6,13 @@ import de.hko.kochbuch.api.DayInput
 import de.hko.kochbuch.api.FavoriteFoodInput
 import de.hko.kochbuch.api.FlagInput
 import de.hko.kochbuch.api.FoodDetails
+import de.hko.kochbuch.api.IdResponse
 import de.hko.kochbuch.api.LinkIngredientInput
 import de.hko.kochbuch.api.LogFoodInput
 import de.hko.kochbuch.api.LogQuickInput
 import de.hko.kochbuch.api.LogRecipeInput
 import de.hko.kochbuch.api.Portion
+import de.hko.kochbuch.api.RecipeFromLogInput
 import de.hko.kochbuch.api.RecipeNutrition
 import de.hko.kochbuch.api.UnlinkIngredientInput
 import de.hko.kochbuch.api.User
@@ -143,6 +145,15 @@ class TrackingRepository(
     suspend fun restoreEntry(entry: LogEntry) {
         api.send("POST", "api/log/restore", entry)
         live.touch(Live.LOG)
+    }
+
+    /** Neues Rezept aus getrackten Lebensmitteln; die Zutaten sind schon zugeordnet. Gibt die ID zurück. */
+    suspend fun recipeFromEntries(entries: List<LogEntry>, title: String, servings: Int): String {
+        val id = api.post<RecipeFromLogInput, IdResponse>(
+            "api/recipes/from-log", RecipeFromLogInput(entries.map { it.id }, title.trim(), servings),
+        ).id
+        live.touch(Live.RECIPES)
+        return id
     }
 
     // ---- Nährwerte von Rezepten ----

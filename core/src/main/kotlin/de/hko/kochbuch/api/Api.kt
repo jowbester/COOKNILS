@@ -313,6 +313,16 @@ data class LogRecipeInput(
     val others: List<Portion> = emptyList(),
 )
 
+/** Neues Rezept aus eigenen Tagebucheinträgen (Lebensmitteln mit Grammangabe). */
+@Serializable
+data class RecipeFromLogInput(
+    val entryIds: List<Long>,
+    val title: String,
+    /** Wie viele Portionen die eingetragenen Mengen zusammen ergeben */
+    val servings: Int = 1,
+    val categoryIds: List<Long> = emptyList(),
+)
+
 @Serializable
 data class LogQuickInput(val day: Long, val name: String, val nutrition: Nutrition)
 
