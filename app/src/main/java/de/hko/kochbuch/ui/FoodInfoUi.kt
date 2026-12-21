@@ -57,7 +57,7 @@ val NOVA_LABELS = mapOf(
 
 private val LEVEL_LABELS = mapOf("low" to "niedrig", "moderate" to "mittel", "high" to "hoch")
 
-private fun nutriColors(grade: String): Pair<Color, Color> = when (grade) {
+fun nutriColors(grade: String): Pair<Color, Color> = when (grade) {
     "a" -> Color(0xFF038141) to Color.White
     "b" -> Color(0xFF85BB2F) to Color(0xFF10220A)
     "c" -> Color(0xFFFECB02) to Color(0xFF2A2100)
@@ -65,7 +65,7 @@ private fun nutriColors(grade: String): Pair<Color, Color> = when (grade) {
     else -> Color(0xFFE63E11) to Color.White
 }
 
-private fun novaColors(group: Int): Pair<Color, Color> = when (group) {
+fun novaColors(group: Int): Pair<Color, Color> = when (group) {
     1 -> Color(0xFF00AA00) to Color.White
     2 -> Color(0xFFFFCC00) to Color(0xFF2A2100)
     3 -> Color(0xFFFF6600) to Color.White

@@ -3,6 +3,7 @@
   // Optional: Fotos der Verpackung (vorne, hinten) von der KI auslesen lassen.
   import { api, errorText } from './api.ts'
   import { inputText, NOVA_LABELS, parseDecimal } from './format.ts'
+  import BarcodeScanner from './BarcodeScanner.svelte'
   import Icon from './Icon.svelte'
   import { prepareImage } from './image.ts'
   import { hasAiKey } from './importing.ts'
@@ -44,16 +45,19 @@
   let ingredients = $state('')
   let allergens = $state('')
   let traces = $state('')
+  let additives = $state('')
+  let labels = $state('')
+  let quantity = $state('')
+  // svelte-ignore state_referenced_locally
+  let nutriScore = $state<string | null>(start?.nutriScore ?? null)
+  // svelte-ignore state_referenced_locally
+  let nova = $state<number | null>(start?.nova ?? null)
+  let novaEstimated = $state(false)
+  let scanning = $state(false)
   // Werte ohne eigenes Eingabefeld (bleiben beim Speichern erhalten)
   let keep = $state({
     mono: start?.extra100?.monounsaturatedFat ?? null,
     poly: start?.extra100?.polyunsaturatedFat ?? null,
-    nutriScore: start?.nutriScore ?? null,
-    nova: start?.nova ?? null,
-    novaEstimated: false,
-    additives: [] as string[],
-    labels: [] as string[],
-    quantity: null as string | null,
   })
   let showMore = $state(false)
   let saving = $state(false)
@@ -75,10 +79,10 @@
         ingredients = d.ingredients ?? ''
         allergens = d.allergens.join(', ')
         traces = d.traces.join(', ')
-        keep.additives = d.additives
-        keep.labels = d.labels
-        keep.quantity = d.quantity ?? null
-        keep.novaEstimated = !!d.novaEstimated
+        additives = d.additives.join(', ')
+        labels = d.labels.join(', ')
+        quantity = d.quantity ?? ''
+        novaEstimated = !!d.novaEstimated
       },
       () => {},
     )
@@ -144,13 +148,13 @@
       keep = {
         mono: f.extra100?.monounsaturatedFat ?? null,
         poly: f.extra100?.polyunsaturatedFat ?? null,
-        nutriScore: f.nutriScore ?? null,
-        nova: f.nova ?? null,
-        novaEstimated: !!d.novaEstimated,
-        additives: d.additives,
-        labels: d.labels,
-        quantity: d.quantity ?? null,
       }
+      nutriScore = f.nutriScore ?? null
+      nova = f.nova ?? null
+      novaEstimated = !!d.novaEstimated
+      additives = d.additives.join(', ')
+      labels = d.labels.join(', ')
+      quantity = d.quantity ?? ''
       showMore = true
     } catch (e) {
       error = errorText(e)
@@ -183,8 +187,8 @@
       fat100: parseDecimal(fat) ?? 0,
       servingGrams: parseDecimal(portion),
       extra100: Object.values(extra).some((v) => v != null) ? extra : null,
-      nutriScore: keep.nutriScore,
-      nova: keep.nova,
+      nutriScore,
+      nova,
       favorite: start?.favorite ?? false,
       lastUsed: start?.lastUsed ?? 0,
       createdAt: start?.createdAt ?? Date.now(),
@@ -196,12 +200,12 @@
           ingredients: ingredients.trim() || null,
           allergens: list(allergens),
           traces: list(traces),
-          additives: keep.additives,
-          labels: keep.labels,
-          quantity: keep.quantity,
+          additives: list(additives),
+          labels: list(labels),
+          quantity: quantity.trim() || null,
           nutrientLevels: {},
           fetchedAt: 0,
-          novaEstimated: keep.novaEstimated,
+          novaEstimated: nova != null && novaEstimated,
         }
         onsaved(await api.post<Food>('/api/foods/details', details))
       } else {
@@ -258,13 +262,35 @@
 
     <label class="field"><span>Name</span><input type="text" bind:value={name} /></label>
     <label class="field"><span>Marke (optional)</span><input type="text" bind:value={brand} /></label>
-    {#if keep.nutriScore || keep.nova}
-      <div class="stack scores">
-        <Scores nutriScore={keep.nutriScore} nova={keep.nova} large />
-        {#if keep.nova}
-          <div class="small muted">NOVA {keep.nova}: {NOVA_LABELS[keep.nova]}{keep.novaEstimated ? ' (von der KI geschätzt)' : ''}</div>
+    {#if custom}
+      <div class="rating">
+        <div class="label">Nutri-Score</div>
+        <div class="choices" role="radiogroup" aria-label="Nutri-Score">
+          <button class={['choice', { on: !nutriScore }]} role="radio" aria-checked={!nutriScore} onclick={() => (nutriScore = null)}>–</button>
+          {#each ['a', 'b', 'c', 'd', 'e'] as g (g)}
+            <button class={['choice', `ns-${g}`, { on: nutriScore === g }]} role="radio" aria-checked={nutriScore === g} onclick={() => (nutriScore = g)}>
+              {g.toUpperCase()}
+            </button>
+          {/each}
+        </div>
+        <div class="label">NOVA (Verarbeitungsgrad)</div>
+        <div class="choices" role="radiogroup" aria-label="NOVA-Gruppe">
+          <button class={['choice', { on: !nova }]} role="radio" aria-checked={!nova} onclick={() => ((nova = null), (novaEstimated = false))}>–</button>
+          {#each [1, 2, 3, 4] as n (n)}
+            <button
+              class={['choice', `nova-${n}`, { on: nova === n }]}
+              role="radio"
+              aria-checked={nova === n}
+              onclick={() => ((nova = n), (novaEstimated = false))}>{n}</button
+            >
+          {/each}
+        </div>
+        {#if nova}
+          <div class="small muted">{NOVA_LABELS[nova]}{novaEstimated ? ' (von der KI geschätzt)' : ''}</div>
         {/if}
       </div>
+    {:else if nutriScore || nova}
+      <Scores {nutriScore} {nova} large />
     {/if}
     <div class="label">Nährwerte pro 100 g</div>
     <div class="grid">
@@ -274,7 +300,13 @@
       <label class="field"><span>Fett (g)</span><input type="text" inputmode="decimal" bind:value={fat} /></label>
     </div>
     <label class="field"><span>Portion/Stück in g (optional)</span><input type="text" inputmode="decimal" bind:value={portion} /></label>
-    <label class="field"><span>Barcode (optional)</span><input type="text" inputmode="numeric" bind:value={code} /></label>
+    <div class="field">
+      <label for="food-barcode">Barcode (optional)</label>
+      <div class="row barcode">
+        <input id="food-barcode" class="grow" type="text" inputmode="numeric" bind:value={code} />
+        <button class="btn tonal" onclick={() => (scanning = true)}><Icon name="barcode" size={20} /> Scannen</button>
+      </div>
+    </div>
 
     <button class="btn text more-toggle" onclick={() => (showMore = !showMore)}>
       <Icon name={showMore ? 'up' : 'down'} size={20} /> Weitere Nährwerte{custom ? ', Zutaten & Allergene' : ''}
@@ -290,9 +322,9 @@
         <label class="field"><span>Zutaten</span><textarea rows="4" bind:value={ingredients}></textarea></label>
         <label class="field"><span>Allergene (mit Komma getrennt)</span><input type="text" bind:value={allergens} /></label>
         <label class="field"><span>Kann Spuren enthalten</span><input type="text" bind:value={traces} /></label>
-        {#if keep.additives.length}<div class="small"><strong>Zusatzstoffe:</strong> {keep.additives.join(', ')}</div>{/if}
-        {#if keep.labels.length}<div class="small"><strong>Siegel:</strong> {keep.labels.join(', ')}</div>{/if}
-        {#if keep.quantity}<div class="small"><strong>Packung:</strong> {keep.quantity}</div>{/if}
+        <label class="field"><span>Zusatzstoffe (mit Komma getrennt)</span><input type="text" bind:value={additives} /></label>
+        <label class="field"><span>Siegel, z. B. Bio, Vegan</span><input type="text" bind:value={labels} /></label>
+        <label class="field"><span>Packungsgröße, z. B. 500 g</span><input type="text" bind:value={quantity} /></label>
       {/if}
     {/if}
     {#if error}<div class="error-card">{error}</div>{/if}
@@ -302,6 +334,17 @@
     <button class="btn text" disabled={!valid || saving || reading} onclick={save}>Speichern</button>
   {/snippet}
 </Modal>
+
+{#if scanning}
+  <BarcodeScanner
+    confirmLabel="Übernehmen"
+    onclose={() => (scanning = false)}
+    oncode={(c) => {
+      code = c
+      scanning = false
+    }}
+  />
+{/if}
 
 <style>
   .label {
@@ -354,8 +397,56 @@
     padding: 0;
     cursor: pointer;
   }
-  .scores {
-    gap: 4px;
+  .rating {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .choices {
+    display: flex;
+    gap: 6px;
+  }
+  .choice {
+    flex: 1;
+    min-height: 38px;
+    border-radius: 10px;
+    border: 1px solid var(--outline);
+    background: transparent;
+    color: var(--on-surface);
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+    opacity: 0.55;
+  }
+  .choice.on {
+    opacity: 1;
+    border-color: transparent;
+    outline: 2px solid var(--on-surface);
+    outline-offset: 1px;
+  }
+  .choice:not([class*='-']).on {
+    background: var(--secondary-container);
+    outline: none;
+  }
+  .ns-a { background: #038141; color: #fff; }
+  .ns-b { background: #85bb2f; color: #10220a; }
+  .ns-c { background: #fecb02; color: #2a2100; }
+  .ns-d { background: #ee8100; color: #fff; }
+  .ns-e { background: #e63e11; color: #fff; }
+  .nova-1 { background: #00aa00; color: #fff; }
+  .nova-2 { background: #ffcc00; color: #2a2100; }
+  .nova-3 { background: #ff6600; color: #fff; }
+  .nova-4 { background: #d40000; color: #fff; }
+  .field > label {
+    font-size: 0.8rem;
+    font-weight: 500;
+    color: var(--on-surface-variant);
+  }
+  .barcode {
+    gap: 8px;
+  }
+  .barcode input {
+    min-width: 0;
   }
   .more-toggle {
     align-self: flex-start;

@@ -4,13 +4,22 @@
   import Icon from './Icon.svelte'
   import { prepareImage } from './image.ts'
 
-  let { onclose, oncode }: { onclose: () => void; oncode: (code: string) => void } = $props()
+  let {
+    onclose,
+    oncode,
+    confirmLabel = 'Suchen',
+  }: { onclose: () => void; oncode: (code: string) => void; confirmLabel?: string } = $props()
 
   let video = $state<HTMLVideoElement>()
   let fileInput = $state<HTMLInputElement>()
   let live = $state(!!navigator.mediaDevices?.getUserMedia && window.isSecureContext)
   let status = $state('Kamera wird gestartet …')
   let manual = $state('')
+  let dialog = $state<HTMLDialogElement>()
+
+  $effect(() => {
+    dialog?.showModal()
+  })
 
   $effect(() => {
     if (!live) return
@@ -89,7 +98,16 @@
   }
 </script>
 
-<div class="scanner" role="dialog" aria-label="Barcode scannen">
+<!-- Eigenes <dialog>, damit der Scanner auch über anderen Dialogen (z. B. dem Lebensmittel-Editor) liegt -->
+<dialog
+  bind:this={dialog}
+  class="scanner"
+  aria-label="Barcode scannen"
+  oncancel={(e) => {
+    e.preventDefault()
+    onclose()
+  }}
+>
   <header class="row">
     <button class="icon-btn light" aria-label="Schließen" onclick={onclose}><Icon name="close" /></button>
     <span class="grow">Barcode scannen</span>
@@ -116,15 +134,21 @@
     }}
   >
     <input type="text" inputmode="numeric" placeholder="Nummer eintippen" bind:value={manual} />
-    <button class="btn tonal" type="submit" disabled={manual.replace(/\D/g, '').length < 8}>Suchen</button>
+    <button class="btn tonal" type="submit" disabled={manual.replace(/\D/g, '').length < 8}>{confirmLabel}</button>
   </form>
-</div>
+</dialog>
 
 <style>
   .scanner {
     position: fixed;
     inset: 0;
     z-index: 200;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    border: none;
     display: flex;
     flex-direction: column;
     background: #000;

@@ -5,6 +5,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -28,6 +31,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
@@ -48,9 +52,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -101,6 +108,13 @@ fun FoodEditorDialog(
     var ingredients by remember { mutableStateOf("") }
     var allergens by remember { mutableStateOf("") }
     var traces by remember { mutableStateOf("") }
+    var additives by remember { mutableStateOf("") }
+    var labels by remember { mutableStateOf("") }
+    var quantity by remember { mutableStateOf("") }
+    var nutriScore by remember { mutableStateOf(initial?.nutriScore) }
+    var nova by remember { mutableStateOf(initial?.nova) }
+    var novaEstimated by remember { mutableStateOf(false) }
+    var scanning by remember { mutableStateOf(false) }
     // Ohne eigenes Eingabefeld, bleibt beim Speichern erhalten
     var keep by remember {
         mutableStateOf(
@@ -125,7 +139,10 @@ fun FoodEditorDialog(
             ingredients = d.ingredients.orEmpty()
             allergens = d.allergens.joinToString(", ")
             traces = d.traces.joinToString(", ")
-            keep = keep.copy(additives = d.additives, labels = d.labels, quantity = d.quantity, novaEstimated = d.novaEstimated)
+            additives = d.additives.joinToString(", ")
+            labels = d.labels.joinToString(", ")
+            quantity = d.quantity.orEmpty()
+            novaEstimated = d.novaEstimated
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -164,6 +181,12 @@ fun FoodEditorDialog(
                 allergens = d.allergens.joinToString(", ")
                 traces = d.traces.joinToString(", ")
                 keep = d.copy(ingredients = null, allergens = emptyList(), traces = emptyList())
+                nutriScore = f.nutriScore
+                nova = f.nova
+                novaEstimated = d.novaEstimated
+                additives = d.additives.joinToString(", ")
+                labels = d.labels.joinToString(", ")
+                quantity = d.quantity.orEmpty()
                 showMore = true
             } catch (e: CancellationException) {
                 throw e
@@ -198,8 +221,8 @@ fun FoodEditorDialog(
             fat100 = parseDecimal(fat) ?: 0.0,
             servingGrams = parseDecimal(portion)?.takeIf { it > 0 },
             extra100 = extra,
-            nutriScore = keep.food.nutriScore,
-            nova = keep.food.nova,
+            nutriScore = nutriScore,
+            nova = nova,
         )
         busy = "Speichern …"
         error = null
@@ -212,6 +235,10 @@ fun FoodEditorDialog(
                             ingredients = ingredients.trim().ifEmpty { null },
                             allergens = splitList(allergens),
                             traces = splitList(traces),
+                            additives = splitList(additives),
+                            labels = splitList(labels),
+                            quantity = quantity.trim().ifEmpty { null },
+                            novaEstimated = nova != null && novaEstimated,
                             message = null,
                         ),
                     )
@@ -322,15 +349,31 @@ fun FoodEditorDialog(
                     brand, { brand = it }, label = { Text("Marke (optional)") }, singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                val nova = keep.food.nova
-                if (keep.food.nutriScore != null || nova != null) {
-                    ScoreBadges(keep.food.nutriScore, nova, large = true)
+                if (custom) {
+                    Text("Nutri-Score", style = MaterialTheme.typography.titleSmall)
+                    ScoreChoices(
+                        options = listOf("a", "b", "c", "d", "e"),
+                        selected = nutriScore,
+                        label = { it.uppercase() },
+                        colors = { nutriColors(it) },
+                        onSelect = { nutriScore = it },
+                    )
+                    Text("NOVA (Verarbeitungsgrad)", style = MaterialTheme.typography.titleSmall)
+                    ScoreChoices(
+                        options = listOf(1, 2, 3, 4),
+                        selected = nova,
+                        label = { it.toString() },
+                        colors = { novaColors(it) },
+                        onSelect = { nova = it; novaEstimated = false },
+                    )
                     nova?.let { NOVA_LABELS[it] }?.let {
                         Text(
-                            "NOVA $nova: $it" + if (keep.novaEstimated) " (von der KI geschätzt)" else "",
+                            it + if (novaEstimated) " (von der KI geschätzt)" else "",
                             style = MaterialTheme.typography.bodySmall, color = muted,
                         )
                     }
+                } else if (nutriScore != null || nova != null) {
+                    ScoreBadges(nutriScore, nova, large = true)
                 }
                 Text("Nährwerte pro 100 g", style = MaterialTheme.typography.titleSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -342,11 +385,19 @@ fun FoodEditorDialog(
                     DecimalField(fat, { fat = it }, "Fett", Modifier.weight(1f), "g")
                 }
                 DecimalField(portion, { portion = it }, "Portion/Stück (optional)", Modifier.fillMaxWidth(), "g")
-                OutlinedTextField(
-                    code, { v -> code = v.filter { it.isDigit() } }, label = { Text("Barcode (optional)") },
-                    singleLine = true, modifier = Modifier.fillMaxWidth(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        code, { v -> code = v.filter { it.isDigit() } }, label = { Text("Barcode (optional)") },
+                        singleLine = true, modifier = Modifier.weight(1f),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    FilledTonalButton(onClick = { scanning = true }) {
+                        Icon(Icons.Default.QrCodeScanner, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Scannen")
+                    }
+                }
 
                 Row(
                     Modifier.fillMaxWidth().clickable { showMore = !showMore }.padding(vertical = 6.dp),
@@ -381,13 +432,18 @@ fun FoodEditorDialog(
                             traces, { traces = it }, label = { Text("Kann Spuren enthalten") },
                             singleLine = true, modifier = Modifier.fillMaxWidth(),
                         )
-                        if (keep.additives.isNotEmpty()) {
-                            Text("Zusatzstoffe: ${keep.additives.joinToString(", ")}", style = MaterialTheme.typography.bodySmall)
-                        }
-                        if (keep.labels.isNotEmpty()) {
-                            Text("Siegel: ${keep.labels.joinToString(", ")}", style = MaterialTheme.typography.bodySmall)
-                        }
-                        keep.quantity?.let { Text("Packung: $it", style = MaterialTheme.typography.bodySmall) }
+                        OutlinedTextField(
+                            additives, { additives = it }, label = { Text("Zusatzstoffe (mit Komma getrennt)") },
+                            singleLine = true, modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            labels, { labels = it }, label = { Text("Siegel, z. B. Bio, Vegan") },
+                            singleLine = true, modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            quantity, { quantity = it }, label = { Text("Packungsgröße, z. B. 500 g") },
+                            singleLine = true, modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                 }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
@@ -398,4 +454,51 @@ fun FoodEditorDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Abbrechen") } },
     )
+
+    if (scanning) {
+        BarcodeScannerDialog(
+            onDismiss = { scanning = false },
+            onResult = { scanned ->
+                code = scanned.filter { it.isDigit() }
+                scanning = false
+            },
+        )
+    }
+}
+
+/** Auswahl wie bei der Packung: „–“ (unbekannt) oder eine der farbigen Stufen. */
+@Composable
+private fun <T> ScoreChoices(
+    options: List<T>,
+    selected: T?,
+    label: (T) -> String,
+    colors: (T) -> Pair<Color, Color>,
+    onSelect: (T?) -> Unit,
+) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        ChoiceBox("–", selected == null, MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer, Modifier.weight(1f)) {
+            onSelect(null)
+        }
+        options.forEach { o ->
+            val (bg, fg) = colors(o)
+            ChoiceBox(label(o), selected == o, bg, fg, Modifier.weight(1f)) { onSelect(o) }
+        }
+    }
+}
+
+@Composable
+private fun ChoiceBox(text: String, on: Boolean, bg: Color, fg: Color, modifier: Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(10.dp)
+    Box(
+        modifier
+            .height(40.dp)
+            .alpha(if (on) 1f else 0.45f)
+            .then(if (on) Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, shape) else Modifier)
+            .clip(shape)
+            .background(bg)
+            .selectable(selected = on, role = Role.RadioButton, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, color = fg, fontWeight = FontWeight.Bold)
+    }
 }
