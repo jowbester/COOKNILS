@@ -92,6 +92,7 @@ class Backup(
                             put("name", f.name)
                             put("brand", f.brand)
                             f.barcode?.let { put("barcode", it) }
+                            f.code?.let { put("code", it) }
                             put("source", f.source)
                             put("kcal100", f.kcal100)
                             put("protein100", f.protein100)
@@ -342,9 +343,11 @@ class Backup(
                 nova = o.d("nova")?.toInt(),
                 createdAt = o.l("createdAt") ?: System.currentTimeMillis(),
                 favorite = (o["favorite"] as? JsonPrimitive)?.booleanOrNull ?: false,
+                code = o.s("code"),
             )
             val same = existing.firstOrNull {
-                it.name == food.name && it.brand == food.brand && it.barcode == food.barcode && it.source == food.source
+                it.name == food.name && it.brand == food.brand && it.barcode == food.barcode && it.source == food.source &&
+                    it.code == food.code
             }
             val newId = same?.id ?: tracking.saveFood(userId, food)
             if (food.favorite && same != null && !same.favorite) tracking.setFoodFavorite(userId, same, true)

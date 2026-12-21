@@ -216,7 +216,7 @@ class ServerTest {
         assertTrue(client.get("/api/log?day=$today") { bearerAuth(anna) }.body<List<LogEntry>>().isEmpty())
 
         // Lebensmittel sind gemeinsam, "zuletzt genutzt" pro Person
-        val foodsAnna = client.get("/api/foods?q=apf") { bearerAuth(anna) }.body<List<Food>>()
+        val foodsAnna = client.get("/api/foods?q=apf") { bearerAuth(anna) }.body<List<Food>>().filter { it.id != 0L }
         assertEquals("Apfel", foodsAnna.single().name)
         assertEquals(0L, foodsAnna.single().lastUsed)
         assertTrue(client.get("/api/foods?list=recent") { bearerAuth(nils) }.body<List<Food>>().isNotEmpty())
@@ -234,7 +234,7 @@ class ServerTest {
         val recipeId = client.postJson<IdResponse>(
             "/api/recipes", nils, RecipeInput(title = "Apfelmus", servings = 2, ingredients = listOf("Für das Mus:", "400 g Äpfel")),
         ).id
-        val food = client.get("/api/foods?q=apfel") { bearerAuth(nils) }.body<List<Food>>().single()
+        val food = client.get("/api/foods?q=apfel") { bearerAuth(nils) }.body<List<Food>>().filter { it.id != 0L }.single()
         val nutrition = client.putJson("/api/recipes/$recipeId/ingredients/link", anna, LinkIngredientInput(1, food, 400.0))
             .body<RecipeNutrition>()
         assertEquals(104.0, nutrition.perServing!!.kcal, 0.01)
@@ -243,6 +243,42 @@ class ServerTest {
         val totals = client.get("/api/log/totals?from=$today&to=$today") { bearerAuth(anna) }.body<List<DayTotal>>()
         assertEquals(104.0, totals.single().kcal, 0.01)
         assertEquals(104.0, client.get("/api/recipes") { bearerAuth(anna) }.body<List<Recipe>>().single().effectiveNutrition!!.kcal, 0.01)
+    }
+
+    @Test
+    fun basicFoodsFromBls() = test { client ->
+        val nils = client.setupAdmin()
+        val today = 20_000L
+        // „Äpfel“ findet den rohen Apfel aus dem BLS ganz oben, vor Apfelsaft & Co.
+        val hits = client.get("/api/foods?q=%C3%84pfel") { bearerAuth(nils) }.body<List<Food>>()
+        val apple = hits.first()
+        assertEquals("Apfel roh", apple.name)
+        assertEquals(Food.SOURCE_BLS, apple.source)
+        assertEquals("F110100", apple.code)
+        assertEquals(0L, apple.id)
+        assertEquals(58.0, apple.kcal100, 0.5)
+        assertNotNull(apple.extra100?.fiber)
+        assertTrue(hits.indexOfFirst { it.name == "Apfelsaft" } > 0)
+
+        // Beim Eintragen gespeichert – nur einmal, auch beim zweiten Mal
+        client.postJson<Unit>("/api/log/food", nils, LogFoodInput(today, apple, 150.0))
+        client.postJson<Unit>("/api/log/food", nils, LogFoodInput(today, apple, 100.0))
+        val saved = client.get("/api/foods?q=apfel") { bearerAuth(nils) }.body<List<Food>>()
+        assertEquals(1, saved.count { it.code == "F110100" })
+        val savedApple = saved.first()
+        assertEquals("Apfel roh", savedApple.name)
+        assertTrue(savedApple.id > 0)
+        assertTrue(savedApple.lastUsed > 0)
+        assertEquals(1, client.get("/api/foods?list=recent") { bearerAuth(nils) }.body<List<Food>>().count { it.code == "F110100" })
+        assertEquals(2, client.get("/api/log?day=$today") { bearerAuth(nils) }.body<List<LogEntry>>().count { it.foodId == savedApple.id })
+
+        // Favorit aus einem noch nicht gespeicherten Treffer
+        val oats = client.get("/api/foods?q=haferflocken") { bearerAuth(nils) }.body<List<Food>>().first()
+        assertEquals("Hafer Flocken", oats.name)
+        val fav = client.putJson("/api/foods/favorite", nils, de.hko.kochbuch.api.FavoriteFoodInput(oats, true)).body<Food>()
+        assertTrue(fav.favorite)
+        assertEquals("C133000", fav.code)
+        assertEquals(fav.id, client.get("/api/foods?q=hafer") { bearerAuth(nils) }.body<List<Food>>().first().id)
     }
 
     @Test
@@ -267,7 +303,7 @@ class ServerTest {
         // Altes Produkt ohne Zusatzwerte: beim Öffnen der Details nachladen und Einträge ergänzen
         val nuts = Food(name = "Nüsse", barcode = "456", source = Food.SOURCE_OFF, kcal100 = 600.0, fat100 = 50.0)
         client.postJson<Unit>("/api/log/food", nils, LogFoodInput(today, nuts, 30.0))
-        val nutsId = client.get("/api/foods?q=Nüsse") { bearerAuth(nils) }.body<List<Food>>().single().id
+        val nutsId = client.get("/api/foods?q=Nüsse") { bearerAuth(nils) }.body<List<Food>>().filter { it.id != 0L }.single().id
         val user = app.auth.users().single().id
         var calls = 0
         val fetched = FoodDetails(
@@ -292,13 +328,13 @@ class ServerTest {
         // Eigene Lebensmittel: keine Anfrage bei Open Food Facts
         val own = Food(name = "Eigenes Brot", kcal100 = 250.0)
         client.postJson<Unit>("/api/log/food", nils, LogFoodInput(today, own, 50.0))
-        val ownId = client.get("/api/foods?q=Brot") { bearerAuth(nils) }.body<List<Food>>().single().id
+        val ownId = client.get("/api/foods?q=Brot") { bearerAuth(nils) }.body<List<Food>>().filter { it.id != 0L }.single().id
         assertNull(app.tracking.foodDetails(user, ownId) { error("darf nicht abfragen") }.ingredients)
 
         // Open Food Facts nicht erreichbar: Hinweis statt Fehler
         val offline = Food(name = "Joghurt", barcode = "789", source = Food.SOURCE_OFF, kcal100 = 60.0)
         client.postJson<Unit>("/api/log/food", nils, LogFoodInput(today, offline, 150.0))
-        val offlineId = client.get("/api/foods?q=Joghurt") { bearerAuth(nils) }.body<List<Food>>().single().id
+        val offlineId = client.get("/api/foods?q=Joghurt") { bearerAuth(nils) }.body<List<Food>>().filter { it.id != 0L }.single().id
         val failed = app.tracking.foodDetails(user, offlineId) { throw IOException("weg") }
         assertNotNull(failed.message)
         assertEquals("Joghurt", failed.food.name)

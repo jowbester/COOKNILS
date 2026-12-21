@@ -153,7 +153,7 @@ data class Food(
     val name: String,
     val brand: String = "",
     val barcode: String? = null,
-    /** "custom" oder "off" (Open Food Facts) */
+    /** "custom", "off" (Open Food Facts) oder "bls" (Bundeslebensmittelschlüssel) */
     val source: String = SOURCE_CUSTOM,
     val kcal100: Double,
     val protein100: Double = 0.0,
@@ -171,6 +171,8 @@ data class Food(
     /** Zuletzt von der angemeldeten Person genutzt */
     val lastUsed: Long = 0,
     val createdAt: Long = 0,
+    /** Schlüssel in der Quelldatenbank, z. B. der BLS-Code „F110100“ */
+    val code: String? = null,
 ) {
     val per100 get() = Nutrition(kcal100, protein100, carbs100, fat100)
     val isCustom get() = source == SOURCE_CUSTOM
@@ -179,6 +181,7 @@ data class Food(
     companion object {
         const val SOURCE_CUSTOM = "custom"
         const val SOURCE_OFF = "off"
+        const val SOURCE_BLS = "bls"
     }
 }
 

@@ -72,7 +72,9 @@
             <div class="sub">
               {formatNumber(f.kcal100)} kcal / 100 g{f.servingGrams ? ` · Portion ${formatNumber(f.servingGrams)} g` : ''}{f.source === 'off'
                 ? ' · Open Food Facts'
-                : ''}
+                : f.source === 'bls'
+                  ? ' · BLS'
+                  : ''}
             </div>
           </button>
           <button class={['icon-btn', { active: f.favorite }]} aria-label={f.favorite ? 'Aus Favoriten entfernen' : 'Als Favorit merken'} onclick={() => toggleFavorite(f)}>

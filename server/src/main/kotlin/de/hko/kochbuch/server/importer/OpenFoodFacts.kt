@@ -3,6 +3,7 @@ package de.hko.kochbuch.server.importer
 import de.hko.kochbuch.api.Food
 import de.hko.kochbuch.api.FoodDetails
 import de.hko.kochbuch.api.NutritionExtra
+import de.hko.kochbuch.domain.FoodSearch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -29,6 +30,11 @@ class OpenFoodFacts(private val http: OkHttpClient) {
             size > 30
     }
 
+    /**
+     * Sucht Produkte. Zuerst über die neue Suche von Open Food Facts (sortiert nach Passung des Namens,
+     * nur Produkte mit Nährwerten), bei keinem Treffer über die alte Suche (findet auch Marken).
+     * Die Treffer werden danach nach Namensnähe und Beliebtheit sortiert.
+     */
     fun search(query: String): List<Food> {
         val key = query.trim().lowercase()
         synchronized(searchCache) {
@@ -36,20 +42,43 @@ class OpenFoodFacts(private val http: OkHttpClient) {
                 if (System.currentTimeMillis() - time < CACHE_MILLIS) return results
             }
         }
+        val clean = OffParser.cleanQuery(query)
+        if (clean.isEmpty()) return emptyList()
+        val primary = runCatching { searchNew(clean) }
+        var hits = primary.getOrNull().orEmpty()
+        if (hits.isEmpty()) {
+            // Alte Suche; schlägt auch sie fehl, zählt der Fehler der neuen
+            hits = runCatching { searchLegacy(clean) }.getOrElse { e -> throw primary.exceptionOrNull() ?: e }
+        }
+        val results = OffParser.rank(query, hits).take(MAX_RESULTS)
+        synchronized(searchCache) { searchCache[key] = System.currentTimeMillis() to results }
+        return results
+    }
+
+    private fun searchNew(clean: String): List<OffParser.Hit> {
+        val url = "https://search.openfoodfacts.org/search".toHttpUrl().newBuilder()
+            .addQueryParameter("q", "$clean nutriments.energy-kcal_100g:>0")
+            .addQueryParameter("langs", "de")
+            .addQueryParameter("page_size", "50")
+            .addQueryParameter("fields", "$FIELDS,unique_scans_n")
+            .build()
+        val root = get(url.toString()) ?: return emptyList()
+        return OffParser.searchHits(root)
+    }
+
+    private fun searchLegacy(clean: String): List<OffParser.Hit> {
         val url = "https://de.openfoodfacts.org/cgi/search.pl".toHttpUrl().newBuilder()
-            .addQueryParameter("search_terms", query.trim())
+            .addQueryParameter("search_terms", clean)
             .addQueryParameter("search_simple", "1")
             .addQueryParameter("action", "process")
             .addQueryParameter("json", "1")
-            .addQueryParameter("page_size", "25")
+            .addQueryParameter("page_size", "50")
             .addQueryParameter("lc", "de")
             .addQueryParameter("sort_by", "unique_scans_n")
-            .addQueryParameter("fields", FIELDS)
+            .addQueryParameter("fields", "$FIELDS,unique_scans_n")
             .build()
         val root = get(url.toString()) ?: throw IOException("Open Food Facts hat nicht geantwortet")
-        val results = OffParser.searchResults(root)
-        synchronized(searchCache) { searchCache[key] = System.currentTimeMillis() to results }
-        return results
+        return OffParser.searchHits(root)
     }
 
     /** Produkt per Barcode, null wenn unbekannt. */
@@ -115,6 +144,7 @@ class OpenFoodFacts(private val http: OkHttpClient) {
     companion object {
         private val json = Json { ignoreUnknownKeys = true; isLenient = true }
         private const val CACHE_MILLIS = 30 * 60 * 1000L
+        private const val MAX_RESULTS = 30
         private const val FIELDS =
             "code,product_name,product_name_de,generic_name_de,brands,nutriments,serving_quantity,nutriscore_grade,nova_group"
         private const val DETAIL_FIELDS = FIELDS +
@@ -127,10 +157,39 @@ class OpenFoodFacts(private val http: OkHttpClient) {
 /** Liest Antworten von Open Food Facts (testbar ohne Netz). */
 object OffParser {
 
-    fun searchResults(root: JsonObject): List<Food> =
-        (root["products"] as? JsonArray).orEmpty()
-            .mapNotNull { (it as? JsonObject)?.let(::product) }
-            .distinctBy { it.barcode ?: it.name }
+    /** Ein Suchtreffer mit der Zahl der Personen, die ihn gescannt haben (Beliebtheit). */
+    data class Hit(val food: Food, val scans: Int)
+
+    fun searchResults(root: JsonObject): List<Food> = searchHits(root).map { it.food }
+
+    /** Treffer der alten („products“) und der neuen Suche („hits“), ohne Produkte ohne Energieangabe. */
+    fun searchHits(root: JsonObject): List<Hit> =
+        ((root["products"] ?: root["hits"]) as? JsonArray).orEmpty()
+            .mapNotNull { el ->
+                val p = el as? JsonObject ?: return@mapNotNull null
+                product(p)?.let { Hit(it, num(p["unique_scans_n"])?.toInt() ?: 0) }
+            }
+            .distinctBy { it.food.barcode ?: it.food.name }
+
+    /** Suchbegriff ohne Zeichen, die die Suchsprache von Open Food Facts als Befehle liest. */
+    fun cleanQuery(query: String): String =
+        query.replace(Regex("[^\\p{L}\\p{N}'.]+"), " ").trim().replace(Regex("\\s+"), " ").take(100)
+
+    /**
+     * Sortiert nach Passung des Namens (bzw. der Marke) zur Suche, bei gleicher Passung die beliebteren zuerst.
+     * Treffer, deren Name gar nicht passt (z. B. nur über die Kategorie gefunden), kommen ans Ende.
+     */
+    fun rank(query: String, hits: List<Hit>): List<Food> {
+        val q = FoodSearch.Query(query)
+        return hits
+            .map { h -> h to FoodSearch.rank(q, h.food.name, h.food.brand) }
+            .sortedWith(
+                compareBy<Pair<Hit, FoodSearch.Rank?>> { it.second?.base ?: 99 }
+                    .thenByDescending { it.first.scans }
+                    .thenBy(nullsLast()) { it.second },
+            )
+            .map { it.first.food }
+    }
 
     fun productResponse(root: JsonObject): Food? {
         val status = (root["status"] as? JsonPrimitive)?.intOrNull
@@ -146,7 +205,7 @@ object OffParser {
         val kcal = num(n["energy-kcal_100g"])
             ?: num(n["energy_100g"])?.let { it / 4.184 } // energy_100g ist in kJ
             ?: return null
-        val brand = str(p["brands"]).orEmpty().split(',').firstOrNull()?.trim().orEmpty()
+        val brand = brand(p["brands"])
         return Food(
             name = name,
             brand = brand,
@@ -170,6 +229,25 @@ object OffParser {
             nutriScore = str(p["nutriscore_grade"])?.trim()?.lowercase()?.takeIf { it in setOf("a", "b", "c", "d", "e") },
             nova = num(p["nova_group"])?.toInt()?.takeIf { it in 1..4 },
         )
+    }
+
+    /** Erste Marke: "Alpro, Danone" (alte Suche) oder ["xx:alpro"] (neue Suche) -> "Alpro". */
+    fun brand(e: JsonElement?): String {
+        val first = when (e) {
+            is JsonArray -> e.firstNotNullOfOrNull { str(it)?.trim()?.ifEmpty { null } }
+            else -> str(e)?.split(',')?.firstOrNull()
+        }?.trim().orEmpty()
+        if (first.length > 3 && first[2] == ':') {
+            // Schlagwort: "xx:rewe-bio" -> "Rewe Bio", "xx:Kölln" -> "Kölln"
+            val name = first.substring(3).trim()
+            val slug = name.none { it.isWhitespace() || it.isUpperCase() } && name.contains('-')
+            return if (slug) {
+                name.split('-').filter { it.isNotEmpty() }.joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
+            } else {
+                name.replaceFirstChar { it.uppercase() }
+            }
+        }
+        return first
     }
 
     fun detailsResponse(root: JsonObject): FoodDetails? {

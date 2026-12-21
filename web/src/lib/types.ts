@@ -64,7 +64,8 @@ export interface Food {
   name: string
   brand: string
   barcode?: string | null
-  source: 'custom' | 'off' | string
+  /** custom, off (Open Food Facts) oder bls (Bundeslebensmittelschlüssel) */
+  source: 'custom' | 'off' | 'bls' | string
   kcal100: number
   protein100: number
   carbs100: number
@@ -79,6 +80,8 @@ export interface Food {
   favorite: boolean
   lastUsed: number
   createdAt: number
+  /** Schlüssel in der Quelldatenbank, z. B. BLS-Code */
+  code?: string | null
 }
 
 export interface LogEntry {

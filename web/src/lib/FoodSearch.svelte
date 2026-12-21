@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Lebensmittel suchen: eigene/gespeicherte, Open Food Facts, Barcode, eigenes anlegen.
+  // Lebensmittel suchen: eigene/gespeicherte und Grundnahrungsmittel (BLS), Open Food Facts, Barcode, eigenes anlegen.
   import type { Snippet } from 'svelte'
   import { ApiError, api, errorText } from './api.ts'
   import BarcodeScanner from './BarcodeScanner.svelte'
@@ -102,6 +102,12 @@
     }
   }
 
+  function sourceLabel(food: Food): string {
+    if (food.source === 'off') return ' · OFF'
+    if (food.source === 'bls') return ' · BLS'
+    return ''
+  }
+
   async function lookup(code: string) {
     scanning = false
     busy = 'Barcode wird gesucht …'
@@ -122,10 +128,7 @@
       <button class="grow pick" onclick={() => onpick(food)}>
         <div class="title">{foodName(food)} <Scores nutriScore={food.nutriScore} nova={food.nova} /></div>
         <div class="sub">
-          {formatNumber(food.kcal100)} kcal / 100 g{food.servingGrams ? ` · Portion ${formatNumber(food.servingGrams)} g` : ''}{food.source ===
-          'off'
-            ? ' · OFF'
-            : ''}
+          {formatNumber(food.kcal100)} kcal / 100 g{food.servingGrams ? ` · Portion ${formatNumber(food.servingGrams)} g` : ''}{sourceLabel(food)}
         </div>
       </button>
       <button
@@ -180,15 +183,18 @@
   {/if}
   {#if !favorites.length && !recent.length && !custom.length}
     <p class="muted hint">
-      Suche ein Lebensmittel (z. B. „Haferflocken“) – gesucht wird in den gespeicherten Lebensmitteln und in der freien Datenbank Open
-      Food Facts. Oder scanne den Barcode einer Packung. Mit dem Stern merkst du dir ein Lebensmittel als Favorit – es steht dann hier
+      Suche ein Lebensmittel (z. B. „Haferflocken“) – gesucht wird in den gespeicherten Lebensmitteln, in rund 7 000 Grundnahrungsmitteln
+      (BLS) und in der freien Datenbank Open Food Facts. Oder scanne den Barcode einer Packung. Mit dem Stern merkst du dir ein Lebensmittel als Favorit – es steht dann hier
       oben.
     </p>
   {/if}
 {:else}
   {#if local.length}
-    <h3 class="section-title">Eigene & gespeicherte</h3>
-    <ul class="list">{#each local as f (f.id)}{@render row(f)}{/each}</ul>
+    <h3 class="section-title">Gespeichert & Grundnahrungsmittel</h3>
+    <ul class="list">{#each local as f (f.id || `bls-${f.code}`)}{@render row(f)}{/each}</ul>
+    {#if local.some((f) => f.source === 'bls')}
+      <p class="muted small attribution">BLS = Bundeslebensmittelschlüssel 4.0, Max Rubner-Institut (CC BY 4.0)</p>
+    {/if}
   {/if}
   <div class="row off-head">
     <h3 class="section-title grow">Open Food Facts</h3>
@@ -255,6 +261,9 @@
   }
   .hint {
     margin-top: 24px;
+  }
+  .attribution {
+    margin: 4px 0 12px;
   }
   .off-head .section-title {
     margin-bottom: 8px;

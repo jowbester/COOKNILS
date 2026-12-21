@@ -8,6 +8,7 @@ import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Rezepte aus schema.org-Daten und Produkte von Open Food Facts (früher in der App). */
@@ -88,6 +89,58 @@ class ParserTest {
         assertEquals(1, list.size)
         assertEquals(65.0, list[0].kcal100, 0.1) // 272 kJ
         assertNull(OffParser.productResponse(Json.parseToJsonElement("""{"status":0}""").jsonObject))
+    }
+
+    @Test
+    fun openFoodFactsNewSearchHitsAndRanking() {
+        // Neue Suche: "hits", Marken als Schlagwörter, Beliebtheit als unique_scans_n
+        val json = """
+            {"count":4,"hits":[
+              {"code":"1","product_name":"Vegane Pommersche Apfel und Zwiebel","brands":["xx:rugenwalder-muhle"],
+               "unique_scans_n":900,"nutriments":{"energy-kcal_100g":219}},
+              {"code":"2","product_name_de":"Apfel","brands":["xx:Kanzi"],"unique_scans_n":3,"nutriments":{"energy-kcal_100g":55}},
+              {"code":"3","product_name_de":"Äpfel","brands":["xx:Pink Lady"],"unique_scans_n":12,"nutriments":{"energy-kcal_100g":54}},
+              {"code":"4","product_name":"Apfelsaft naturtrüb","unique_scans_n":500,"nutriments":{"energy-kcal_100g":44}},
+              {"code":"5","product_name":"Nicoter","nutriments":{"energy-kcal_100g":44}}
+            ]}
+        """.trimIndent()
+        val hits = OffParser.searchHits(Json.parseToJsonElement(json).jsonObject)
+        assertEquals("Rugenwalder Muhle", hits[0].food.brand)
+        assertEquals("Pink Lady", hits[2].food.brand)
+        assertEquals(900, hits[0].scans)
+        val ranked = OffParser.rank("apfel", hits).map { it.name }
+        // Genau passende Namen zuerst (beliebtere vorne), dann „beginnt mit“, dann „enthält“, zuletzt ohne Namenstreffer
+        assertEquals(listOf("Äpfel", "Apfel", "Apfelsaft naturtrüb", "Vegane Pommersche Apfel und Zwiebel", "Nicoter"), ranked)
+        assertEquals("Kölln", OffParser.brand(Json.parseToJsonElement("\"Kölln, Peter Kölln\"")))
+        assertEquals("apfel m m's", OffParser.cleanQuery("apfel: (m&m's)").lowercase())
+    }
+
+    @Test
+    fun blsParsingAndSearch() {
+        val lines = sequenceOf(
+            "# Kommentar",
+            "F110100\tApfel roh\t58\t0.424\t11.7\t0.5\t0.201\t0.022\t0.244\t10.487\t2.275\t0.002",
+            "F110600\tApfelsaft\t44\t0.097\t10\t0.1\t\t\t\t9.5\t0.1\t0",
+            "Y843143\tApfelmus\t59\t0.338\t13\t0.1\t\t\t\t12\t1.5\t0",
+            "X682513\tHimmel und Erde (Äpfel und Kartoffeln) mit gebratenem Speck\t129\t1.74\t12\t7\t\t\t\t3\t1.6\t0.8",
+            "G480100\tTomate roh\t18\t0.9\t2.6\t0.2\t\t\t\t2.6\t1.3\t0",
+            "kaputt",
+        )
+        val bls = de.hko.kochbuch.server.importer.Bls(de.hko.kochbuch.server.importer.Bls.parse(lines))
+        assertEquals(5, bls.foods.size)
+        val apfelsaft = bls.byCode("F110600")!!
+        assertEquals(44.0, apfelsaft.kcal100, 0.01)
+        assertNull(apfelsaft.extra100!!.saturatedFat)
+        assertEquals(
+            listOf("Apfel roh", "Apfelsaft", "Apfelmus", "Himmel und Erde (Äpfel und Kartoffeln) mit gebratenem Speck"),
+            bls.search("Äpfel").map { it.first.name },
+        )
+        assertEquals("Tomate roh", bls.search("tomaten").single().first.name)
+        assertTrue(bls.search("xyz").isEmpty())
+        // Die mitgelieferte Tabelle ist vollständig lesbar
+        val full = de.hko.kochbuch.server.importer.Bls.load()
+        assertTrue(full.foods.size > 7000)
+        assertEquals("Apfel roh", full.search("apfel").first().first.name)
     }
 
     @Test

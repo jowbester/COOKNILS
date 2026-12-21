@@ -9,11 +9,13 @@ import de.hko.kochbuch.api.LogEntry
 import de.hko.kochbuch.api.NutritionExtra
 import de.hko.kochbuch.api.Recipe
 import de.hko.kochbuch.api.RecipeNutrition
+import de.hko.kochbuch.domain.FoodSearch
 import de.hko.kochbuch.domain.GramEstimator
 import de.hko.kochbuch.domain.IngredientParser
 import de.hko.kochbuch.domain.Nutrition
 import de.hko.kochbuch.domain.NutritionGoal
 import de.hko.kochbuch.domain.RecipeNutritionCalc
+import de.hko.kochbuch.server.importer.Bls
 import java.io.IOException
 import java.sql.ResultSet
 
@@ -24,6 +26,7 @@ import java.sql.ResultSet
 class TrackingStore(
     private val db: Db,
     private val events: Events,
+    private val bls: Bls? = null,
 ) {
     // ---- Lebensmittel ----
 
@@ -44,18 +47,31 @@ class TrackingStore(
         query(foodSelect("f.source = 'custom' OR u.favorite = 1", "fav DESC, f.name COLLATE NOCASE"), userId) { toFood(it) }
     }
 
+    /**
+     * Gespeicherte Lebensmittel und Grundnahrungsmittel aus dem BLS, die zu [query] passen.
+     * Favoriten zuerst, dann nach Passung (genauer Name vor „beginnt mit“ vor „enthält“), bei gleicher
+     * Passung zuletzt Genutztes zuerst. Noch nicht gespeicherte BLS-Lebensmittel haben id = 0.
+     */
     fun searchFoods(userId: Long, query: String): List<Food> {
-        val q = query.trim()
-        if (q.isEmpty()) return emptyList()
-        return db.tx {
-            query(
-                foodSelect(
-                    "(f.name LIKE '%' || ? || '%' OR f.brand LIKE '%' || ? || '%')",
-                    "fav DESC, (f.source = 'custom') DESC, used DESC, f.name COLLATE NOCASE", "LIMIT 50",
-                ),
-                userId, q, q,
-            ) { toFood(it) }
-        }
+        val q = FoodSearch.Query(query)
+        if (q.isEmpty) return emptyList()
+        val order = compareByDescending<Pair<Food, FoodSearch.Rank>> { it.first.favorite }
+            .thenBy { it.second.score }
+            .thenByDescending { it.first.lastUsed > 0 }
+            .thenBy { it.second }
+            .thenByDescending { it.first.lastUsed }
+            .thenByDescending { it.first.isCustom }
+        // Gespeicherte und BLS getrennt begrenzen, damit eigene Lebensmittel nicht verdrängt werden
+        val saved = allFoods(userId)
+            .mapNotNull { f ->
+                FoodSearch.rank(q, f.name, f.brand, if (f.source == Food.SOURCE_BLS) Bls.penalty(f) else 0)?.let { f to it }
+            }
+            .sortedWith(order)
+            .take(MAX_SAVED_HITS)
+        val savedCodes = saved.mapNotNullTo(HashSet()) { (f, _) -> f.code.takeIf { f.source == Food.SOURCE_BLS } }
+        val basic = bls?.search(query, MAX_BLS_HITS + savedCodes.size)?.filter { (f, _) -> f.code !in savedCodes }.orEmpty()
+            .take(MAX_BLS_HITS)
+        return (saved + basic).sortedWith(order).map { it.first }
     }
 
     fun food(userId: Long, id: Long): Food? = db.tx { queryOne(foodSelect("f.id = ?"), userId, id) { toFood(it) } }
@@ -79,6 +95,7 @@ class TrackingStore(
         val values = arrayOf<Any?>(
             food.name.trim(), food.brand.trim(), food.barcode?.trim()?.ifEmpty { null }, food.source,
             food.kcal100, food.protein100, food.carbs100, food.fat100, food.servingGrams,
+            food.code?.trim()?.ifEmpty { null },
         )
         val x = food.extra100
         val extras = arrayOf<Any?>(
@@ -88,6 +105,9 @@ class TrackingStore(
         var id = food.id
         if (id == 0L && food.source == Food.SOURCE_OFF && food.barcode != null) {
             id = queryOne("SELECT id FROM foods WHERE barcode = ? AND source = 'off'", food.barcode) { it.getLong(1) } ?: 0L
+        }
+        if (id == 0L && food.source == Food.SOURCE_BLS && food.code != null) {
+            id = queryOne("SELECT id FROM foods WHERE code = ? AND source = 'bls'", food.code) { it.getLong(1) } ?: 0L
         }
         if (id != 0L) {
             // Eigene Lebensmittel: Zusatzwerte wie eingegeben (auch leeren); Open Food Facts: Bekanntes behalten
@@ -100,15 +120,15 @@ class TrackingStore(
             }
             val updated = exec(
                 "UPDATE foods SET name = ?, brand = ?, barcode = ?, source = ?, kcal100 = ?, protein100 = ?, " +
-                    "carbs100 = ?, fat100 = ?, serving_grams = ?, $set WHERE id = ?",
+                    "carbs100 = ?, fat100 = ?, serving_grams = ?, code = COALESCE(?, code), $set WHERE id = ?",
                 *values, *extras, id,
             )
             if (updated == 0) throw NotFound("Lebensmittel nicht gefunden")
         } else {
             id = insert(
                 "INSERT INTO foods (name, brand, barcode, source, kcal100, protein100, carbs100, fat100, " +
-                    "serving_grams, sat_fat100, mono_fat100, poly_fat100, sugar100, fiber100, salt100, nutriscore, nova, " +
-                    "created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "serving_grams, code, sat_fat100, mono_fat100, poly_fat100, sugar100, fiber100, salt100, nutriscore, nova, " +
+                    "created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 *values, *extras, if (food.createdAt > 0) food.createdAt else System.currentTimeMillis(),
             )
         }
@@ -529,6 +549,7 @@ class TrackingStore(
             favorite = rs.getBool("fav"),
             lastUsed = rs.getLong("used"),
             createdAt = rs.getLong("created_at"),
+            code = rs.getString("code"),
         )
 
         fun toLog(rs: ResultSet) = LogEntry(
@@ -561,6 +582,10 @@ class TrackingStore(
         )
 
         val NUTRI_SCORES = setOf("a", "b", "c", "d", "e")
+
+        /** Höchstzahl Suchtreffer: gespeicherte und noch nicht gespeicherte aus dem BLS */
+        private const val MAX_SAVED_HITS = 40
+        private const val MAX_BLS_HITS = 30
 
         /** Ausführliche Angaben von Open Food Facts nach 30 Tagen neu holen. */
         const val DETAILS_MAX_AGE = 30L * 24 * 60 * 60 * 1000

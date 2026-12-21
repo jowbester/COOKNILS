@@ -117,7 +117,7 @@
     {/if}
 
     {#if loading}
-      <div class="small muted">Lade Angaben von Open Food Facts …</div>
+      <div class="small muted">Lade weitere Angaben …</div>
     {:else if error}
       <div class="small muted">Weitere Angaben nicht verfügbar: {error}</div>
     {:else if details?.message}
@@ -145,6 +145,9 @@
           {/if}
         </div>
       </details>
+    {/if}
+    {#if details?.food.source === 'bls'}
+      <div class="small muted">Nährwerte: Bundeslebensmittelschlüssel (BLS) 4.0, Max Rubner-Institut (CC BY 4.0)</div>
     {/if}
     {#if details?.url}
       <a class="small off" href={details.url} target="_blank" rel="noopener noreferrer">Bei Open Food Facts ansehen</a>

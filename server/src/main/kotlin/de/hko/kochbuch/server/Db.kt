@@ -180,6 +180,11 @@ class Db(file: File) {
                 "ALTER TABLE log_entries ADD COLUMN nutriscore TEXT",
                 "ALTER TABLE log_entries ADD COLUMN nova INTEGER",
             ),
+            // 3: Schlüssel in der Quelldatenbank (BLS-Code der Grundnahrungsmittel)
+            listOf(
+                "ALTER TABLE foods ADD COLUMN code TEXT",
+                "CREATE INDEX idx_foods_code ON foods(code)",
+            ),
         )
     }
 }

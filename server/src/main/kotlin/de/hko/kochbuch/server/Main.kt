@@ -6,6 +6,7 @@ import de.hko.kochbuch.server.importer.AiConfig
 import de.hko.kochbuch.server.importer.Backup
 import de.hko.kochbuch.server.importer.BatchImporter
 import de.hko.kochbuch.server.importer.Ocr
+import de.hko.kochbuch.server.importer.Bls
 import de.hko.kochbuch.server.importer.OpenFoodFacts
 import de.hko.kochbuch.server.importer.PdfImporter
 import de.hko.kochbuch.server.importer.WebImporter
@@ -52,7 +53,8 @@ class KochbuchServer(dataDir: File, val version: String = VERSION) {
     val auth = Auth(db)
     val images = Images(File(dataDir, "images"), http)
     val recipes = RecipeStore(db, images, events)
-    val tracking = TrackingStore(db, events).also { recipes.tracking = it }
+    val bls = Bls.load()
+    val tracking = TrackingStore(db, events, bls).also { recipes.tracking = it }
     val ai = AiClient(http)
     val ocr = Ocr(System.getenv("KOCHBUCH_TESSERACT") ?: "tesseract")
     val web = WebImporter(http, ai)

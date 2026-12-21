@@ -115,10 +115,11 @@ fun FoodPickerScreen(
 
     val keyboard = LocalSoftwareKeyboardController.current
 
-    // Treffer von Open Food Facts sind noch nicht gespeichert (id = 0) – dann über den Barcode zuordnen
+    // Treffer von Open Food Facts und aus dem BLS sind noch nicht gespeichert (id = 0) – dann über Barcode bzw. BLS-Code zuordnen
     fun favoriteOf(food: FoodEntity): FoodEntity? = favorites.firstOrNull {
         (food.id != 0L && it.id == food.id) ||
-            (food.id == 0L && food.barcode != null && it.barcode == food.barcode)
+            (food.id == 0L && food.barcode != null && it.barcode == food.barcode) ||
+            (food.id == 0L && food.code != null && it.code == food.code && it.source == food.source)
     }
 
     fun toggleFavorite(food: FoodEntity) {
@@ -264,7 +265,8 @@ fun FoodPickerScreen(
                         item {
                             Text(
                                 "Suche ein Lebensmittel (z. B. „Haferflocken“) – gesucht wird in deinen eigenen " +
-                                    "Lebensmitteln und in der freien Datenbank Open Food Facts. Oder scanne den Barcode einer Packung. " +
+                                    "Lebensmitteln, in rund 7 000 Grundnahrungsmitteln (BLS) und in der freien Datenbank " +
+                                    "Open Food Facts. Oder scanne den Barcode einer Packung. " +
                                     "Mit dem Stern merkst du dir ein Lebensmittel als Favorit – es steht dann hier oben.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -274,8 +276,11 @@ fun FoodPickerScreen(
                     }
                 } else {
                     if (local.isNotEmpty()) {
-                        item { ListHeader("Eigene & gespeicherte") }
-                        items(local, key = { "l${it.id}" }) { FoodItem(it) }
+                        item { ListHeader("Gespeichert & Grundnahrungsmittel") }
+                        items(local, key = { if (it.id != 0L) "l${it.id}" else "b${it.code}" }) { FoodItem(it) }
+                        if (local.any { it.source == FoodEntity.SOURCE_BLS }) {
+                            item { BlsAttribution(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
+                        }
                     }
                     item {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -448,6 +453,7 @@ fun FoodRow(food: FoodEntity, trailing: (@Composable () -> Unit)? = null, onClic
                 "${formatNumber(food.kcal100)} kcal/100 g",
                 food.servingGrams?.let { "Portion ${formatNumber(it)} g" },
                 if (food.isCustom) "eigenes" else null,
+                if (food.source == FoodEntity.SOURCE_BLS) "BLS" else null,
             )
             Text(
                 details.joinToString(" · "),
@@ -533,5 +539,16 @@ fun RecipePickerDialog(
         },
         confirmButton = {},
         dismissButton = { TextButton(onClick = onDismiss) { Text("Abbrechen") } },
+    )
+}
+
+/** Quellenangabe für Nährwerte aus dem Bundeslebensmittelschlüssel (Lizenz CC BY 4.0 verlangt Namensnennung). */
+@Composable
+fun BlsAttribution(modifier: Modifier = Modifier) {
+    Text(
+        "BLS = Bundeslebensmittelschlüssel 4.0, Max Rubner-Institut (CC BY 4.0)",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier,
     )
 }

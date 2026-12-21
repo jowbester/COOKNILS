@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import de.hko.kochbuch.api.FoodDetails
 import de.hko.kochbuch.api.NutritionExtra
+import de.hko.kochbuch.data.FoodEntity
 import de.hko.kochbuch.data.LogEntry
 import de.hko.kochbuch.data.TrackingRepository
 import de.hko.kochbuch.domain.formatNumber
@@ -247,7 +248,7 @@ fun FoodInfoSection(entry: LogEntry, factor: Double, tracking: TrackingRepositor
         }
 
         val note = when {
-            loading -> "Lade Angaben von Open Food Facts …"
+            loading -> "Lade weitere Angaben …"
             error != null -> "Weitere Angaben nicht verfügbar: $error"
             else -> d?.message
         }
@@ -275,6 +276,10 @@ fun FoodInfoSection(entry: LogEntry, factor: Double, tracking: TrackingRepositor
                     if (d.labels.isNotEmpty()) LabeledText("Siegel", d.labels.joinToString(", "))
                 }
             }
+        }
+        if (d?.food?.source == FoodEntity.SOURCE_BLS) {
+            Spacer(Modifier.height(8.dp))
+            BlsAttribution()
         }
         d?.url?.let { url ->
             val uri = LocalUriHandler.current
