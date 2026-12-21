@@ -63,6 +63,7 @@ class KochbuchServer(dataDir: File, val version: String = VERSION) {
     val backup = Backup(recipes, tracking, images)
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val batch = BatchImporter(scope, recipes, web, pdf, events) { aiConfig(it) }
+    val homeAssistant = HomeAssistant(db, auth, tracking, version)
 
     fun aiConfig(userId: Long) = AiConfig.from(tracking.settings(userId))
 
@@ -126,6 +127,7 @@ fun main() {
     val port = System.getenv("PORT")?.toIntOrNull() ?: 8080
     val app = KochbuchServer(dataDir)
     app.cleanup()
+    app.homeAssistant.start(app.scope)
     val log = LoggerFactory.getLogger("Kochbuch")
     log.info("Kochbuch-Server ${app.version} – Daten in $dataDir, Port $port, Texterkennung: ${if (app.ocr.available) "ja" else "nein"}")
     embeddedServer(Netty, port = port, host = "0.0.0.0") { kochbuch(app) }.start(wait = true)

@@ -174,6 +174,17 @@ export interface BatchState { running: boolean; items: BatchItem[] }
 
 export interface AiSettings { provider: string; apiKey: string; model: string; baseUrl: string; hasKey: boolean }
 export interface AiProviderInfo { id: string; label: string; defaultBaseUrl: string; defaultModel: string; keyHint: string }
+export interface MqttSettings {
+  enabled: boolean
+  server: string
+  username: string
+  password: string
+  hasPassword: boolean
+  lastSent: number
+  lastOk: boolean
+  lastMessage: string
+}
+export interface MqttSendResult { ok: boolean; message: string; time: number }
 export interface BackupImportResult { added: number; updated: number; skipped: number; logEntries: number }
 
 export interface IdResponse { id: string }

@@ -103,6 +103,34 @@ Texterkennung von Fotos, Barcode-Scanner und der Chefkoch-Sammler laufen weiter 
 KI-Erkennung, PDFs und Sammel-Import erledigt der Server. Ohne WLAN zu Hause zeigt die App einen Hinweis
 „Keine Verbindung“.
 
+## 8. Home Assistant
+
+Der Server schickt jeden Abend um **23:30 Uhr** die Tagessummen jeder Person per MQTT an Home Assistant:
+kcal, Eiweiß, Kohlenhydrate und Fett. Mit „Jetzt senden“ geht es auch sofort (Stand: bis jetzt heute Eingetragenes).
+
+1. In Home Assistant das Add-on **Mosquitto broker** installieren und starten
+   (*Einstellungen → Add-ons → Add-on-Store*). Die **MQTT**-Integration schlägt Home Assistant danach selbst vor.
+2. Einen Benutzer für das Kochbuch anlegen, z. B. `kochbuch` (*Einstellungen → Personen → Benutzer*).
+   Der Mosquitto-Broker akzeptiert Home-Assistant-Benutzer als MQTT-Login.
+3. Im Kochbuch mit einem Verwaltungs-Konto: *Einstellungen → Home Assistant (MQTT)*
+   - Broker-Adresse: IP von Home Assistant, z. B. `192.168.178.20` (Port 1883 wird ergänzt; mit TLS: `mqtts://…`)
+   - Benutzername und Passwort aus Schritt 2
+   - „Täglich um 23:30 Uhr senden“ einschalten, **Speichern**, dann einmal **Jetzt senden**
+4. In Home Assistant erscheint je Person ein Gerät **Kochbuch Nils**, **Kochbuch Anna** … mit den Sensoren
+   Kalorien (kcal), Eiweiß, Kohlenhydrate und Fett (g), z. B. `sensor.kochbuch_nils_kalorien`.
+   Der Kalorien-Sensor hat zusätzlich die Attribute `date` (Tag der Werte) und `goal_kcal` (Tagesziel).
+
+Die Werte bleiben stehen, bis zum nächsten Senden. Am Morgen zeigt der Sensor also noch den Vortag; `date` sagt, welcher Tag
+es ist. Die Uhrzeit richtet sich nach `TZ` in der `compose.yaml` (Europe/Berlin). Wird eine Person gelöscht, verschwinden ihre
+Sensoren beim nächsten Senden. Ob das Senden geklappt hat, steht in den Einstellungen unter dem Abschnitt.
+
+| MQTT-Thema | Inhalt |
+|---|---|
+| `kochbuch/person_<id>/state` | `{"date":"2026-12-21","kcal":1834,"protein":95.3,"carbs":180.2,"fat":60.1,"goal_kcal":2000}` |
+| `homeassistant/sensor/kochbuch_<id>/<wert>/config` | MQTT-Discovery für Home Assistant |
+
+Alle Nachrichten werden gespeichert (retained) gesendet, damit Home Assistant die Werte auch nach einem Neustart kennt.
+
 ## Pflege
 
 - **Update:** `cd /opt/kochbuch && docker compose pull && docker compose up -d`
@@ -119,4 +147,5 @@ KI-Erkennung, PDFs und Sammel-Import erledigt der Server. Ohne WLAN zu Hause zei
 | Port | 8080 (Umgebungsvariable `PORT`) |
 | Texterkennung | Tesseract (Deutsch + Englisch), Fotos werden auf dem Server ausgelesen |
 | KI-Erkennung | optional, eigener API-Schlüssel pro Person (Einstellungen) |
+| Home Assistant | MQTT, täglich 23:30 Uhr und auf Knopfdruck (Einstellungen, nur Verwaltung) |
 | Lokal bauen | `docker build -t kochbuch .` im Repository |

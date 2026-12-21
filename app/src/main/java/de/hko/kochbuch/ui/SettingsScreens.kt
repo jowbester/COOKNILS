@@ -3,6 +3,8 @@ package de.hko.kochbuch.ui
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
+import de.hko.kochbuch.api.MqttSettings
 import androidx.compose.ui.semantics.Role
 import de.hko.kochbuch.data.AiConfig
 import de.hko.kochbuch.data.AiProvider
@@ -68,6 +70,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
@@ -188,6 +191,7 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val storedAi by container.settings.ai.collectAsState(initial = null)
+    val session by container.server.session.collectAsState()
     var provider by remember { mutableStateOf(AiProvider.ANTHROPIC) }
     var key by remember { mutableStateOf("") }
     var model by remember { mutableStateOf("") }
@@ -387,6 +391,11 @@ fun SettingsScreen(
                 enabled = storedAi != null && currentAi != storedAi,
             ) { Text("Speichern") }
 
+            if (session?.user?.admin == true) {
+                HorizontalDivider()
+                HomeAssistantSection(container, onMessage = { scope.launchSafe { snackbar.showSnackbar(it) } })
+            }
+
             HorizontalDivider()
             Spacer(Modifier.height(4.dp))
             Text(
@@ -394,6 +403,118 @@ fun SettingsScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+    }
+}
+
+/** Home Assistant per MQTT: Broker-Adresse, Zugangsdaten, täglicher Versand und „Jetzt senden“ (nur Admins). */
+@Composable
+private fun HomeAssistantSection(container: AppContainer, onMessage: (String) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var loaded by remember { mutableStateOf<MqttSettings?>(null) }
+    var enabled by remember { mutableStateOf(false) }
+    var server by remember { mutableStateOf("") }
+    var username by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+
+    fun show(s: MqttSettings) {
+        loaded = s
+        enabled = s.enabled
+        server = s.server
+        username = s.username
+        password = ""
+    }
+
+    LaunchedEffect(Unit) {
+        runCatching { container.settings.mqtt() }.onSuccess(::show).onFailure { onMessage(it.message ?: "Fehler") }
+    }
+
+    suspend fun save(removePassword: Boolean = false) = show(
+        container.settings.setMqtt(
+            MqttSettings(enabled = enabled, server = server.trim(), username = username.trim(), password = if (removePassword) "-" else password),
+        ),
+    )
+
+    fun act(action: suspend () -> Unit) {
+        busy = true
+        scope.launchSafe {
+            runCatching { action() }.onFailure { onMessage(it.message ?: "Fehler") }
+            busy = false
+        }
+    }
+
+    val s = loaded ?: return
+    Text("Home Assistant (MQTT)", style = MaterialTheme.typography.titleMedium)
+    Text(
+        "Schickt jeden Abend um 23:30 Uhr kcal, Eiweiß, Kohlenhydrate und Fett des Tages für jede Person an deinen " +
+            "MQTT-Broker (z. B. das Mosquitto-Add-on von Home Assistant). Die Sensoren erscheinen in Home Assistant " +
+            "automatisch als Gerät „Kochbuch <Name>“.",
+        style = MaterialTheme.typography.bodySmall,
+    )
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Täglich um 23:30 Uhr senden", Modifier.weight(1f))
+        Switch(checked = enabled, onCheckedChange = { enabled = it })
+    }
+    OutlinedTextField(
+        value = server,
+        onValueChange = { server = it },
+        label = { Text("Broker-Adresse") },
+        placeholder = { Text("192.168.178.20:1883") },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+        supportingText = { Text("IP oder Name von Home Assistant, Port 1883 wenn nichts angegeben. Für TLS: mqtts://…") },
+    )
+    OutlinedTextField(
+        value = username,
+        onValueChange = { username = it },
+        label = { Text("Benutzername (optional)") },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    OutlinedTextField(
+        value = password,
+        onValueChange = { password = it },
+        label = { Text("Passwort (optional)") },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+        visualTransformation = PasswordVisualTransformation(),
+        supportingText = { if (s.hasPassword) Text("Gespeichert – leer lassen zum Behalten") },
+    )
+    if (s.lastSent > 0) {
+        val time = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.GERMANY).format(Date(s.lastSent))
+        Text(
+            (if (s.lastOk) "Zuletzt gesendet am $time: " else "Fehler am $time: ") + s.lastMessage,
+            style = MaterialTheme.typography.bodySmall,
+            color = if (s.lastOk) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+        )
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(
+            onClick = {
+                // Erst speichern, damit die eingegebene Adresse gilt
+                act {
+                    save()
+                    val r = container.settings.sendMqtt()
+                    show(container.settings.mqtt())
+                    onMessage(r.message)
+                }
+            },
+            enabled = !busy && server.isNotBlank(),
+            modifier = Modifier.weight(1f),
+        ) {
+            Icon(Icons.Default.Upload, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Jetzt senden")
+        }
+        Button(
+            onClick = { act { save(); onMessage("Gespeichert") } },
+            enabled = !busy,
+            modifier = Modifier.weight(1f),
+        ) { Text("Speichern") }
+    }
+    if (s.hasPassword) {
+        TextButton(onClick = { act { save(removePassword = true); onMessage("Passwort gelöscht") } }, enabled = !busy) {
+            Text("Passwort löschen")
         }
     }
 }

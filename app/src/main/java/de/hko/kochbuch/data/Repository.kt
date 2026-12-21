@@ -22,6 +22,8 @@ import de.hko.kochbuch.api.ImageResponse
 import de.hko.kochbuch.api.LoginRequest
 import de.hko.kochbuch.api.LoginResponse
 import de.hko.kochbuch.api.MoveInput
+import de.hko.kochbuch.api.MqttSendResult
+import de.hko.kochbuch.api.MqttSettings
 import de.hko.kochbuch.api.NameInput
 import de.hko.kochbuch.api.PasswordChange
 import de.hko.kochbuch.api.PlanInput
@@ -302,6 +304,15 @@ class Settings(private val api: Api, private val live: Live) {
         )
         live.touch(Live.AI)
     }
+
+    /** Home Assistant (MQTT) – gilt für den ganzen Server, nur für Admins. Passwort kommt nie zurück. */
+    suspend fun mqtt(): MqttSettings = api.get("api/settings/mqtt")
+
+    /** [MqttSettings.password] leer = behalten, "-" = löschen. */
+    suspend fun setMqtt(settings: MqttSettings): MqttSettings = api.put("api/settings/mqtt", settings)
+
+    /** Summen von heute sofort senden. */
+    suspend fun sendMqtt(): MqttSendResult = api.post<Map<String, String>, MqttSendResult>("api/settings/mqtt/send", emptyMap())
 }
 
 /** Rezepte, Kategorien, Wochenplan und Einkaufsliste (für alle gemeinsam). */

@@ -424,6 +424,25 @@ data class AiProviderInfo(
     val keyHint: String,
 )
 
+/** Home Assistant per MQTT: gilt für den ganzen Server, nur Admins dürfen sie sehen und ändern. */
+@Serializable
+data class MqttSettings(
+    val enabled: Boolean = false,
+    /** Adresse des MQTT-Brokers, z. B. "192.168.178.20", "192.168.178.20:1883" oder "mqtts://ha.local:8883" */
+    val server: String = "",
+    val username: String = "",
+    /** Wird nie zurückgegeben; beim Speichern: leer = unverändert lassen, "-" = löschen */
+    val password: String = "",
+    val hasPassword: Boolean = false,
+    /** Zeitpunkt des letzten Sendeversuchs (ms), 0 = noch nie */
+    val lastSent: Long = 0,
+    val lastOk: Boolean = false,
+    val lastMessage: String = "",
+)
+
+@Serializable
+data class MqttSendResult(val ok: Boolean, val message: String, val time: Long)
+
 @Serializable
 data class BackupImportResult(val added: Int, val updated: Int, val skipped: Int, val logEntries: Int)
 

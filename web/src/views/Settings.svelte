@@ -5,7 +5,7 @@
   import Modal from '../lib/Modal.svelte'
   import { router } from '../lib/router.svelte.ts'
   import { store } from '../lib/store.svelte.ts'
-  import type { AiProviderInfo, AiSettings, BackupImportResult, SetupState, User } from '../lib/types.ts'
+  import type { AiProviderInfo, AiSettings, BackupImportResult, MqttSendResult, MqttSettings, SetupState, User } from '../lib/types.ts'
 
   let { onlogout }: { onlogout: () => void } = $props()
 
@@ -23,6 +23,9 @@
   let resetFor = $state<{ user: User; password: string } | null>(null)
   let deleting = $state<User | null>(null)
   let zipInput = $state<HTMLInputElement>()
+  let mqtt = $state<MqttSettings | null>(null)
+  let mqttPassword = $state('')
+  let mqttBusy = $state(false)
 
   const provider = $derived(providers.find((p) => p.id === ai?.provider) ?? providers[0])
 
@@ -44,6 +47,47 @@
     }
   }
   void load()
+
+  async function loadMqtt() {
+    try {
+      mqtt = await api.get<MqttSettings>('/api/settings/mqtt')
+    } catch (e) {
+      store.show(errorText(e))
+    }
+  }
+  if (store.user?.admin) void loadMqtt()
+
+  async function saveMqtt(removePassword = false, quiet = false) {
+    if (!mqtt) return
+    mqtt = await api.put<MqttSettings>('/api/settings/mqtt', { ...mqtt, password: removePassword ? '-' : mqttPassword })
+    mqttPassword = ''
+    if (!quiet) store.show(removePassword ? 'Passwort gelöscht' : 'Gespeichert')
+  }
+
+  async function runMqtt(action: () => Promise<void>) {
+    mqttBusy = true
+    try {
+      await action()
+    } catch (e) {
+      store.show(errorText(e))
+    } finally {
+      mqttBusy = false
+    }
+  }
+
+  /** Erst speichern, damit die eingegebene Adresse gilt, dann senden. */
+  const sendMqtt = () =>
+    runMqtt(async () => {
+      await saveMqtt(false, true)
+      const r = await api.post<MqttSendResult>('/api/settings/mqtt/send')
+      mqtt = await api.get<MqttSettings>('/api/settings/mqtt')
+      store.show(r.message)
+    })
+
+  function sentText(m: MqttSettings): string {
+    const when = new Date(m.lastSent).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })
+    return `${m.lastOk ? 'Zuletzt gesendet' : 'Fehler'} am ${when}: ${m.lastMessage}`
+  }
 
   function chooseProvider(id: string) {
     if (!ai || ai.provider === id) return
@@ -212,6 +256,38 @@
     </div>
   {/if}
 
+  {#if store.user?.admin && mqtt}
+    <h3 class="section-title">Home Assistant (MQTT)</h3>
+    <p class="muted small">
+      Schickt jeden Abend um 23:30 Uhr kcal, Eiweiß, Kohlenhydrate und Fett des Tages für jede Person an deinen MQTT-Broker (z. B. das
+      Mosquitto-Add-on von Home Assistant). Die Sensoren erscheinen in Home Assistant automatisch als Gerät „Kochbuch &lt;Name&gt;“.
+    </p>
+    <label class="row"><input type="checkbox" bind:checked={mqtt.enabled} /> Täglich um 23:30 Uhr senden</label>
+    <label class="field">
+      <span>Broker-Adresse</span>
+      <input type="text" bind:value={mqtt.server} placeholder="192.168.178.20:1883" autocomplete="off" autocapitalize="off" spellcheck="false" />
+      <small>IP oder Name von Home Assistant, Port 1883 wenn nichts angegeben. Für TLS: mqtts://…</small>
+    </label>
+    <label class="field">
+      <span>Benutzername (optional)</span>
+      <input type="text" bind:value={mqtt.username} autocomplete="off" autocapitalize="off" spellcheck="false" />
+    </label>
+    <label class="field">
+      <span>Passwort (optional)</span>
+      <input type="password" bind:value={mqttPassword} autocomplete="new-password" placeholder={mqtt.hasPassword ? 'Gespeichert – leer lassen zum Behalten' : ''} />
+      <small>In Home Assistant: Einstellungen → Personen → Benutzer anlegen, oder ein Login im Mosquitto-Add-on</small>
+    </label>
+    {#if mqtt.lastSent}
+      <p class={['small', mqtt.lastOk ? 'muted' : 'danger-text']}>{sentText(mqtt)}</p>
+    {/if}
+    <div class="row">
+      {#if mqtt.hasPassword}<button class="btn text danger" disabled={mqttBusy} onclick={() => runMqtt(() => saveMqtt(true))}>Passwort löschen</button>{/if}
+      <span class="grow"></span>
+      <button class="btn outlined" disabled={mqttBusy || !mqtt.server.trim()} onclick={sendMqtt}><Icon name="upload" size={20} /> Jetzt senden</button>
+      <button class="btn filled" disabled={mqttBusy} onclick={() => runMqtt(() => saveMqtt())}>Speichern</button>
+    </div>
+  {/if}
+
   {#if store.user?.admin}
     <h3 class="section-title">Benutzer</h3>
     <ul class="list">
@@ -301,6 +377,9 @@
   }
   .radio {
     padding: 6px 0;
+  }
+  .danger-text {
+    color: var(--error);
   }
   input[type='radio'] {
     width: 20px;

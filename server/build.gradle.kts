@@ -34,11 +34,14 @@ dependencies {
     implementation("org.jsoup:jsoup:1.24.1")
     implementation("org.apache.pdfbox:pdfbox:3.0.8")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
+    implementation("org.eclipse.paho:org.eclipse.paho.client.mqttv3:1.2.5")
 
     testImplementation("io.ktor:ktor-server-test-host:$ktor")
     testImplementation("io.ktor:ktor-client-content-negotiation:$ktor")
     testImplementation("org.jetbrains.kotlin:kotlin-test-junit:2.3.21")
     testImplementation("junit:junit:4.13.2")
+    // MQTT-Broker für den Home-Assistant-Test
+    testImplementation("io.moquette:moquette-broker:0.17")
 }
 
 // Fertige Weboberfläche (web/dist) wird ins Server-Jar gepackt, wenn vorhanden

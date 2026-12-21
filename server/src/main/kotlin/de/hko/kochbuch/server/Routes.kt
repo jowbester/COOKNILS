@@ -20,6 +20,7 @@ import de.hko.kochbuch.api.LogRecipeInput
 import de.hko.kochbuch.api.LoginRequest
 import de.hko.kochbuch.api.LoginResponse
 import de.hko.kochbuch.api.MoveInput
+import de.hko.kochbuch.api.MqttSettings
 import de.hko.kochbuch.api.NameInput
 import de.hko.kochbuch.api.NewUser
 import de.hko.kochbuch.api.PasswordChange
@@ -734,6 +735,23 @@ private fun Route.settingsRoutes(app: KochbuchServer) {
             app.tracking.putSettings(user.id, values)
         }
         call.respond(io { app.aiConfig(user.id).toSettings() })
+    }
+
+    // ---- Home Assistant (MQTT), für den ganzen Server ----
+    get("/settings/mqtt") {
+        call.admin(app)
+        call.respond(io { app.homeAssistant.settings() })
+    }
+
+    put("/settings/mqtt") {
+        call.admin(app)
+        val req = call.receive<MqttSettings>()
+        call.respond(io { app.homeAssistant.save(req) })
+    }
+
+    post("/settings/mqtt/send") {
+        call.admin(app)
+        call.respond(io { app.homeAssistant.send() })
     }
 
     // ---- Sicherung ----
