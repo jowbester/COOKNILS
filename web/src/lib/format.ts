@@ -1,6 +1,6 @@
 // Zahlen, Mengen und Daten – entspricht der Logik in core/…/domain (Ingredients.kt, Nutrition.kt).
 
-import type { Nutrition } from './types.ts'
+import type { Nutrition, NutritionExtra } from './types.ts'
 
 // ---- Zahlen ----
 
@@ -36,6 +36,43 @@ export function scaleNutrition(n: Nutrition, f: number): Nutrition {
 export function per100(n: Nutrition, grams: number): Nutrition {
   return scaleNutrition(n, grams / 100)
 }
+
+// ---- Weitere Nährwerte, Nutri-Score, NOVA ----
+
+export function scaleExtra(x: NutritionExtra | null | undefined, f: number): NutritionExtra | null {
+  if (!x) return null
+  const s = (v: number | null | undefined) => (v == null ? null : v * f)
+  return {
+    saturatedFat: s(x.saturatedFat),
+    monounsaturatedFat: s(x.monounsaturatedFat),
+    polyunsaturatedFat: s(x.polyunsaturatedFat),
+    sugar: s(x.sugar),
+    fiber: s(x.fiber),
+    salt: s(x.salt),
+  }
+}
+
+/** Ungesättigte Fettsäuren; estimated = aus Fett minus gesättigt berechnet. */
+export function unsaturatedFat(x: NutritionExtra | null | undefined, fat: number): { value: number; estimated: boolean } | null {
+  if (!x) return null
+  if (x.monounsaturatedFat != null && x.polyunsaturatedFat != null)
+    return { value: x.monounsaturatedFat + x.polyunsaturatedFat, estimated: false }
+  if (x.saturatedFat != null && fat >= x.saturatedFat) return { value: fat - x.saturatedFat, estimated: true }
+  return null
+}
+
+export function hasExtra(x: NutritionExtra | null | undefined): x is NutritionExtra {
+  return !!x && Object.values(x).some((v) => v != null)
+}
+
+export const NOVA_LABELS: Record<number, string> = {
+  1: 'Unverarbeitet oder minimal verarbeitet',
+  2: 'Verarbeitete Küchenzutat',
+  3: 'Verarbeitetes Lebensmittel',
+  4: 'Hochverarbeitetes Lebensmittel',
+}
+
+export const LEVEL_LABELS: Record<string, string> = { low: 'niedrig', moderate: 'mittel', high: 'hoch' }
 
 // ---- Zutaten ----
 

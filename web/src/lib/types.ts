@@ -70,6 +70,12 @@ export interface Food {
   carbs100: number
   fat100: number
   servingGrams?: number | null
+  /** Weitere Nährwerte pro 100 g, soweit bekannt */
+  extra100?: NutritionExtra | null
+  /** Nutri-Score a–e */
+  nutriScore?: string | null
+  /** NOVA-Gruppe 1–4 (Verarbeitungsgrad) */
+  nova?: number | null
   favorite: boolean
   lastUsed: number
   createdAt: number
@@ -88,6 +94,38 @@ export interface LogEntry {
   fat: number
   foodId?: number | null
   recipeId?: string | null
+  /** Weitere Nährwerte für die gegessene Menge */
+  extra?: NutritionExtra | null
+  nutriScore?: string | null
+  nova?: number | null
+}
+
+/** Gramm; fehlend/null = unbekannt */
+export interface NutritionExtra {
+  saturatedFat?: number | null
+  monounsaturatedFat?: number | null
+  polyunsaturatedFat?: number | null
+  sugar?: number | null
+  fiber?: number | null
+  salt?: number | null
+}
+
+export type NutrientLevel = 'low' | 'moderate' | 'high'
+
+export interface FoodDetails {
+  food: Food
+  ingredients?: string | null
+  allergens: string[]
+  traces: string[]
+  additives: string[]
+  labels: string[]
+  quantity?: string | null
+  imageUrl?: string | null
+  /** Schlüssel: fat, saturated-fat, sugars, salt */
+  nutrientLevels: Record<string, NutrientLevel>
+  url?: string | null
+  fetchedAt: number
+  message?: string | null
 }
 
 export interface DayTotal { day: number; kcal: number; protein: number; carbs: number; fat: number }

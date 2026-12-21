@@ -199,6 +199,7 @@ fun TrackingScreen(
     editing?.let { entry ->
         LogEntryDialog(
             entry = entry,
+            tracking = tracking,
             onDismiss = { editing = null },
             onSave = { amount -> editing = null; scope.launchSafe { tracking.changeAmount(entry, amount) } },
             onDelete = { editing = null; delete(entry) },
@@ -254,7 +255,13 @@ private fun LogEntryRow(e: LogEntry, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(e.name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    e.name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                ScoreBadges(e.nutriScore, e.nova, modifier = Modifier.padding(start = 6.dp))
+            }
             Text(
                 listOf(
                     amountText(e),
@@ -273,6 +280,7 @@ private fun LogEntryRow(e: LogEntry, onClick: () -> Unit) {
 @Composable
 private fun LogEntryDialog(
     entry: LogEntry,
+    tracking: TrackingRepository,
     onDismiss: () -> Unit,
     onSave: (Double) -> Unit,
     onDelete: () -> Unit,
@@ -285,7 +293,7 @@ private fun LogEntryDialog(
         onDismissRequest = onDismiss,
         title = { Text(entry.name) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (editable) {
                     DecimalField(
                         amount, { amount = it },
@@ -298,6 +306,11 @@ private fun LogEntryDialog(
                     entry.nutrition * (value / entry.amount)
                 } else entry.nutrition
                 NutritionValues(preview)
+                FoodInfoSection(
+                    entry,
+                    if (editable && value != null && value > 0 && entry.amount > 0) value / entry.amount else 1.0,
+                    tracking,
+                )
                 Spacer(Modifier.height(12.dp))
                 Row {
                     TextButton(onClick = onDelete) {

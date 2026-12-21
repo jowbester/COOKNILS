@@ -3,6 +3,7 @@ package de.hko.kochbuch.server.importer
 import de.hko.kochbuch.api.BackupImportResult
 import de.hko.kochbuch.api.Food
 import de.hko.kochbuch.api.LogEntry
+import de.hko.kochbuch.api.NutritionExtra
 import de.hko.kochbuch.api.Recipe
 import de.hko.kochbuch.domain.NutritionGoal
 import de.hko.kochbuch.domain.formatNumber
@@ -12,6 +13,7 @@ import de.hko.kochbuch.server.RecipeStore
 import de.hko.kochbuch.server.TrackingStore
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.addJsonObject
@@ -96,6 +98,9 @@ class Backup(
                             put("carbs100", f.carbs100)
                             put("fat100", f.fat100)
                             f.servingGrams?.let { put("servingGrams", it) }
+                            f.extra100?.let { put("extra100", json.encodeToJsonElement(NutritionExtra.serializer(), it)) }
+                            f.nutriScore?.let { put("nutriScore", it) }
+                            f.nova?.let { put("nova", it) }
                             put("lastUsed", f.lastUsed)
                             put("createdAt", f.createdAt)
                             if (f.favorite) put("favorite", true)
@@ -116,6 +121,9 @@ class Backup(
                             put("fat", e.fat)
                             e.foodId?.let { put("foodId", it) }
                             e.recipeId?.let { put("recipeId", it) }
+                            e.extra?.let { put("extra", json.encodeToJsonElement(NutritionExtra.serializer(), it)) }
+                            e.nutriScore?.let { put("nutriScore", it) }
+                            e.nova?.let { put("nova", it) }
                         }
                     }
                 }
@@ -194,6 +202,9 @@ class Backup(
         }
         return all.size
     }
+
+    private fun extra(e: JsonElement?): NutritionExtra? =
+        (e as? JsonObject)?.let { runCatching { json.decodeFromJsonElement(NutritionExtra.serializer(), it) }.getOrNull() }
 
     fun import(userId: Long, input: InputStream): BackupImportResult {
         var recipesJson: String? = null
@@ -326,6 +337,9 @@ class Backup(
                 carbs100 = o.d("carbs100") ?: 0.0,
                 fat100 = o.d("fat100") ?: 0.0,
                 servingGrams = o.d("servingGrams"),
+                extra100 = extra(o["extra100"]),
+                nutriScore = o.s("nutriScore"),
+                nova = o.d("nova")?.toInt(),
                 createdAt = o.l("createdAt") ?: System.currentTimeMillis(),
                 favorite = (o["favorite"] as? JsonPrimitive)?.booleanOrNull ?: false,
             )
@@ -355,6 +369,9 @@ class Backup(
                     fat = o.d("fat") ?: 0.0,
                     foodId = o.l("foodId")?.let { idMap[it] },
                     recipeId = o.s("recipeId"),
+                    extra = extra(o["extra"]),
+                    nutriScore = o.s("nutriScore"),
+                    nova = o.d("nova")?.toInt(),
                 ),
             )
             if (ok) imported++

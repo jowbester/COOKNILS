@@ -160,6 +160,12 @@ data class Food(
     val carbs100: Double = 0.0,
     val fat100: Double = 0.0,
     val servingGrams: Double? = null,
+    /** Weitere Nährwerte pro 100 g (gesättigte Fettsäuren, Zucker, …), soweit bekannt */
+    val extra100: NutritionExtra? = null,
+    /** Nutri-Score "a" bis "e" (Open Food Facts) */
+    val nutriScore: String? = null,
+    /** NOVA-Gruppe 1–4: Verarbeitungsgrad (Open Food Facts) */
+    val nova: Int? = null,
     /** Favorit der angemeldeten Person */
     val favorite: Boolean = false,
     /** Zuletzt von der angemeldeten Person genutzt */
@@ -194,9 +200,77 @@ data class LogEntry(
     val fat: Double = 0.0,
     val foodId: Long? = null,
     val recipeId: String? = null,
+    /** Weitere Nährwerte für die gegessene Menge (Stand beim Eintragen) */
+    val extra: NutritionExtra? = null,
+    val nutriScore: String? = null,
+    val nova: Int? = null,
 ) {
     val nutrition get() = Nutrition(kcal, protein, carbs, fat)
 }
+
+/**
+ * Nährwerte über Kalorien und Makros hinaus, jeweils in Gramm.
+ * null = unbekannt (nicht 0).
+ */
+@Serializable
+data class NutritionExtra(
+    val saturatedFat: Double? = null,
+    val monounsaturatedFat: Double? = null,
+    val polyunsaturatedFat: Double? = null,
+    val sugar: Double? = null,
+    val fiber: Double? = null,
+    val salt: Double? = null,
+) {
+    val isEmpty
+        get() = saturatedFat == null && monounsaturatedFat == null && polyunsaturatedFat == null &&
+            sugar == null && fiber == null && salt == null
+
+    operator fun times(factor: Double) = NutritionExtra(
+        saturatedFat?.times(factor),
+        monounsaturatedFat?.times(factor),
+        polyunsaturatedFat?.times(factor),
+        sugar?.times(factor),
+        fiber?.times(factor),
+        salt?.times(factor),
+    )
+
+    /** Ungesättigte Fettsäuren: aus einfach + mehrfach ungesättigt oder (ungefähr) Fett minus gesättigt. */
+    fun unsaturatedFat(fat: Double): Double? = when {
+        monounsaturatedFat != null && polyunsaturatedFat != null -> monounsaturatedFat + polyunsaturatedFat
+        saturatedFat != null && fat >= saturatedFat -> fat - saturatedFat
+        else -> null
+    }
+
+    companion object {
+        fun orNull(e: NutritionExtra?) = e?.takeUnless { it.isEmpty }
+    }
+}
+
+/** Ausführliche Angaben zu einem Lebensmittel (bei Produkten von Open Food Facts). */
+@Serializable
+data class FoodDetails(
+    val food: Food,
+    /** Zutatenliste wie auf der Packung */
+    val ingredients: String? = null,
+    /** Allergene, deutsch benannt */
+    val allergens: List<String> = emptyList(),
+    /** „Kann Spuren enthalten von …“ */
+    val traces: List<String> = emptyList(),
+    /** Zusatzstoffe, z. B. "E330" */
+    val additives: List<String> = emptyList(),
+    val labels: List<String> = emptyList(),
+    /** Packungsgröße, z. B. "500 g" */
+    val quantity: String? = null,
+    val imageUrl: String? = null,
+    /** Ampel pro 100 g: Schlüssel fat, saturated-fat, sugars, salt; Werte low, moderate, high */
+    val nutrientLevels: Map<String, String> = emptyMap(),
+    /** Seite bei Open Food Facts */
+    val url: String? = null,
+    /** Wann die Angaben zuletzt von Open Food Facts geholt wurden (0 = nie) */
+    val fetchedAt: Long = 0,
+    /** Hinweis, wenn Open Food Facts gerade nicht erreichbar war */
+    val message: String? = null,
+)
 
 @Serializable
 data class DayTotal(val day: Long, val kcal: Double, val protein: Double, val carbs: Double, val fat: Double)

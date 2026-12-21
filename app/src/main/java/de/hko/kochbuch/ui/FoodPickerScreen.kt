@@ -436,7 +436,13 @@ fun FoodRow(food: FoodEntity, trailing: (@Composable () -> Unit)? = null, onClic
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(food.name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    food.name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                ScoreBadges(food.nutriScore, food.nova, modifier = Modifier.padding(start = 6.dp))
+            }
             val details = listOfNotNull(
                 food.brand.takeIf { it.isNotBlank() },
                 "${formatNumber(food.kcal100)} kcal/100 g",

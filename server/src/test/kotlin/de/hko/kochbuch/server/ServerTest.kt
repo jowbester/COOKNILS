@@ -4,6 +4,7 @@ import de.hko.kochbuch.api.BackupImportResult
 import de.hko.kochbuch.api.Category
 import de.hko.kochbuch.api.DayTotal
 import de.hko.kochbuch.api.Food
+import de.hko.kochbuch.api.FoodDetails
 import de.hko.kochbuch.api.IdResponse
 import de.hko.kochbuch.api.LinkIngredientInput
 import de.hko.kochbuch.api.LogEntry
@@ -12,6 +13,7 @@ import de.hko.kochbuch.api.LogRecipeInput
 import de.hko.kochbuch.api.LoginRequest
 import de.hko.kochbuch.api.LoginResponse
 import de.hko.kochbuch.api.NewUser
+import de.hko.kochbuch.api.NutritionExtra
 import de.hko.kochbuch.api.PlanInput
 import de.hko.kochbuch.api.Recipe
 import de.hko.kochbuch.api.RecipeInput
@@ -43,6 +45,7 @@ import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -239,6 +242,65 @@ class ServerTest {
         val totals = client.get("/api/log/totals?from=$today&to=$today") { bearerAuth(anna) }.body<List<DayTotal>>()
         assertEquals(104.0, totals.single().kcal, 0.01)
         assertEquals(104.0, client.get("/api/recipes") { bearerAuth(anna) }.body<List<Recipe>>().single().effectiveNutrition!!.kcal, 0.01)
+    }
+
+    @Test
+    fun openFoodFactsExtrasAndDetails() = test { client ->
+        val nils = client.setupAdmin()
+        val today = 20_000L
+        // Treffer aus der Suche: Zusatzwerte kommen mit und landen im Eintrag
+        val chips = Food(
+            name = "Chips", barcode = "123", source = Food.SOURCE_OFF, kcal100 = 540.0, fat100 = 34.0,
+            extra100 = NutritionExtra(saturatedFat = 3.0, sugar = 1.0, salt = 1.5), nutriScore = "d", nova = 4,
+        )
+        client.postJson<Unit>("/api/log/food", nils, LogFoodInput(today, chips, 50.0))
+        val entry = client.get("/api/log?day=$today") { bearerAuth(nils) }.body<List<LogEntry>>().single()
+        assertEquals(1.5, entry.extra!!.saturatedFat!!, 0.001)
+        assertEquals(0.75, entry.extra!!.salt!!, 0.001)
+        assertEquals("d", entry.nutriScore)
+        assertEquals(4, entry.nova)
+        assertEquals(HttpStatusCode.NoContent, client.putJson("/api/log/${entry.id}/amount", nils, mapOf("amount" to 100.0)).status)
+        val changed = client.get("/api/log?day=$today") { bearerAuth(nils) }.body<List<LogEntry>>().single()
+        assertEquals(3.0, changed.extra!!.saturatedFat!!, 0.001)
+
+        // Altes Produkt ohne Zusatzwerte: beim Öffnen der Details nachladen und Einträge ergänzen
+        val nuts = Food(name = "Nüsse", barcode = "456", source = Food.SOURCE_OFF, kcal100 = 600.0, fat100 = 50.0)
+        client.postJson<Unit>("/api/log/food", nils, LogFoodInput(today, nuts, 30.0))
+        val nutsId = client.get("/api/foods?q=Nüsse") { bearerAuth(nils) }.body<List<Food>>().single().id
+        val user = app.auth.users().single().id
+        var calls = 0
+        val fetched = FoodDetails(
+            food = nuts.copy(extra100 = NutritionExtra(saturatedFat = 6.0, monounsaturatedFat = 30.0, polyunsaturatedFat = 12.0), nova = 1),
+            ingredients = "Haselnüsse", allergens = listOf("Schalenfrüchte (Nüsse)"),
+        )
+        val d = app.tracking.foodDetails(user, nutsId) { calls++; fetched }
+        assertEquals("Haselnüsse", d.ingredients)
+        assertEquals(1, d.food.nova)
+        assertEquals(6.0, d.food.extra100!!.saturatedFat!!, 0.001)
+        assertTrue(d.fetchedAt > 0)
+        val nutsEntry = client.get("/api/log?day=$today") { bearerAuth(nils) }.body<List<LogEntry>>().first { it.foodId == nutsId }
+        assertEquals(1.8, nutsEntry.extra!!.saturatedFat!!, 0.001)
+        assertEquals(1, nutsEntry.nova)
+        // Zweites Öffnen kommt aus dem Speicher
+        assertEquals("Haselnüsse", app.tracking.foodDetails(user, nutsId) { calls++; null }.ingredients)
+        assertEquals(1, calls)
+        // Über die API (ohne Netz: Rohdaten bleiben erhalten)
+        val viaApi = client.get("/api/foods/$nutsId/details") { bearerAuth(nils) }.body<FoodDetails>()
+        assertEquals(listOf("Schalenfrüchte (Nüsse)"), viaApi.allergens)
+
+        // Eigene Lebensmittel: keine Anfrage bei Open Food Facts
+        val own = Food(name = "Eigenes Brot", kcal100 = 250.0)
+        client.postJson<Unit>("/api/log/food", nils, LogFoodInput(today, own, 50.0))
+        val ownId = client.get("/api/foods?q=Brot") { bearerAuth(nils) }.body<List<Food>>().single().id
+        assertNull(app.tracking.foodDetails(user, ownId) { error("darf nicht abfragen") }.ingredients)
+
+        // Open Food Facts nicht erreichbar: Hinweis statt Fehler
+        val offline = Food(name = "Joghurt", barcode = "789", source = Food.SOURCE_OFF, kcal100 = 60.0)
+        client.postJson<Unit>("/api/log/food", nils, LogFoodInput(today, offline, 150.0))
+        val offlineId = client.get("/api/foods?q=Joghurt") { bearerAuth(nils) }.body<List<Food>>().single().id
+        val failed = app.tracking.foodDetails(user, offlineId) { throw IOException("weg") }
+        assertNotNull(failed.message)
+        assertEquals("Joghurt", failed.food.name)
     }
 
     @Test

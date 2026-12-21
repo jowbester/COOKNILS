@@ -2,9 +2,11 @@ package de.hko.kochbuch.server
 
 import de.hko.kochbuch.api.DayTotal
 import de.hko.kochbuch.api.Food
+import de.hko.kochbuch.api.FoodDetails
 import de.hko.kochbuch.api.IngredientInfo
 import de.hko.kochbuch.api.IngredientLink
 import de.hko.kochbuch.api.LogEntry
+import de.hko.kochbuch.api.NutritionExtra
 import de.hko.kochbuch.api.Recipe
 import de.hko.kochbuch.api.RecipeNutrition
 import de.hko.kochbuch.domain.GramEstimator
@@ -12,6 +14,7 @@ import de.hko.kochbuch.domain.IngredientParser
 import de.hko.kochbuch.domain.Nutrition
 import de.hko.kochbuch.domain.NutritionGoal
 import de.hko.kochbuch.domain.RecipeNutritionCalc
+import java.io.IOException
 import java.sql.ResultSet
 
 /**
@@ -77,6 +80,12 @@ class TrackingStore(
             food.name.trim(), food.brand.trim(), food.barcode?.trim()?.ifEmpty { null }, food.source,
             food.kcal100, food.protein100, food.carbs100, food.fat100, food.servingGrams,
         )
+        val x = food.extra100
+        // Zusatzangaben: unbekannt (null) überschreibt Bekanntes nicht, z. B. bei älteren App-Versionen
+        val extras = arrayOf<Any?>(
+            x?.saturatedFat, x?.monounsaturatedFat, x?.polyunsaturatedFat, x?.sugar, x?.fiber, x?.salt,
+            food.nutriScore?.lowercase()?.takeIf { it in NUTRI_SCORES }, food.nova?.takeIf { it in 1..4 },
+        )
         var id = food.id
         if (id == 0L && food.source == Food.SOURCE_OFF && food.barcode != null) {
             id = queryOne("SELECT id FROM foods WHERE barcode = ? AND source = 'off'", food.barcode) { it.getLong(1) } ?: 0L
@@ -84,19 +93,92 @@ class TrackingStore(
         if (id != 0L) {
             val updated = exec(
                 "UPDATE foods SET name = ?, brand = ?, barcode = ?, source = ?, kcal100 = ?, protein100 = ?, " +
-                    "carbs100 = ?, fat100 = ?, serving_grams = ? WHERE id = ?",
-                *values, id,
+                    "carbs100 = ?, fat100 = ?, serving_grams = ?, sat_fat100 = COALESCE(?, sat_fat100), " +
+                    "mono_fat100 = COALESCE(?, mono_fat100), poly_fat100 = COALESCE(?, poly_fat100), " +
+                    "sugar100 = COALESCE(?, sugar100), fiber100 = COALESCE(?, fiber100), salt100 = COALESCE(?, salt100), " +
+                    "nutriscore = COALESCE(?, nutriscore), nova = COALESCE(?, nova) WHERE id = ?",
+                *values, *extras, id,
             )
             if (updated == 0) throw NotFound("Lebensmittel nicht gefunden")
         } else {
             id = insert(
                 "INSERT INTO foods (name, brand, barcode, source, kcal100, protein100, carbs100, fat100, " +
-                    "serving_grams, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                *values, if (food.createdAt > 0) food.createdAt else System.currentTimeMillis(),
+                    "serving_grams, sat_fat100, mono_fat100, poly_fat100, sugar100, fiber100, salt100, nutriscore, nova, " +
+                    "created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                *values, *extras, if (food.createdAt > 0) food.createdAt else System.currentTimeMillis(),
             )
         }
         if (food.favorite) setFoodFavoriteTx(userId, id, true)
         return id
+    }
+
+    /**
+     * Ausführliche Angaben (Zutaten, Allergene, …). Produkte von Open Food Facts werden beim ersten Mal
+     * und danach höchstens alle [DETAILS_MAX_AGE] ms über [fetch] (per Barcode) neu geholt.
+     * Dabei werden auch Zusatznährwerte, Nutri-Score und NOVA nachgetragen – im Lebensmittel und in
+     * bisherigen Tagebucheinträgen, denen sie noch fehlen.
+     */
+    fun foodDetails(userId: Long, id: Long, fetch: (String) -> FoodDetails?): FoodDetails {
+        val food = food(userId, id) ?: throw NotFound("Lebensmittel nicht gefunden")
+        val barcode = food.barcode
+        if (food.source != Food.SOURCE_OFF || barcode.isNullOrBlank()) return FoodDetails(food)
+        val (cachedJson, cachedAt) = db.tx {
+            queryOne("SELECT details_json, details_at FROM foods WHERE id = ?", id) { it.getString(1) to it.getLong(2) }
+        } ?: (null to 0L)
+        val cached = cachedJson?.let { runCatching { apiJson.decodeFromString(FoodDetails.serializer(), it) }.getOrNull() }
+        if (cached != null && System.currentTimeMillis() - cachedAt < DETAILS_MAX_AGE) return cached.copy(food = food)
+
+        val fetched = try {
+            fetch(barcode)
+        } catch (e: IOException) {
+            return (cached ?: FoodDetails(food)).copy(
+                food = food,
+                message = "Open Food Facts ist gerade nicht erreichbar – ${if (cached != null) "das sind die zuletzt geladenen Angaben" else "bitte später nochmal öffnen"}.",
+            )
+        } ?: return (cached ?: FoodDetails(food)).copy(food = food, message = "Dieses Produkt gibt es bei Open Food Facts nicht mehr.")
+
+        val now = System.currentTimeMillis()
+        val f = fetched.food
+        val backfilled = db.tx {
+            val x = f.extra100
+            exec(
+                "UPDATE foods SET sat_fat100 = COALESCE(?, sat_fat100), mono_fat100 = COALESCE(?, mono_fat100), " +
+                    "poly_fat100 = COALESCE(?, poly_fat100), sugar100 = COALESCE(?, sugar100), fiber100 = COALESCE(?, fiber100), " +
+                    "salt100 = COALESCE(?, salt100), nutriscore = COALESCE(?, nutriscore), nova = COALESCE(?, nova), " +
+                    "details_json = ?, details_at = ? WHERE id = ?",
+                x?.saturatedFat, x?.monounsaturatedFat, x?.polyunsaturatedFat, x?.sugar, x?.fiber, x?.salt,
+                f.nutriScore, f.nova,
+                apiJson.encodeToString(FoodDetails.serializer(), fetched.copy(food = Food(name = "", kcal100 = 0.0))),
+                now, id,
+            )
+            val updated = queryOne(foodSelect("f.id = ?"), userId, id) { toFood(it) }!!
+            backfillLog(updated)
+        }
+        events.emit(Events.FOODS)
+        if (backfilled > 0) events.emit(Events.LOG)
+        return fetched.copy(food = food(userId, id)!!, fetchedAt = now)
+    }
+
+    /** Einträgen dieses Lebensmittels, denen Zusatzangaben noch ganz fehlen, diese nachtragen. */
+    private fun Tx.backfillLog(food: Food): Int {
+        val x = NutritionExtra.orNull(food.extra100)
+        if (x == null && food.nutriScore == null && food.nova == null) return 0
+        val rows = query(
+            "SELECT id, amount FROM log_entries WHERE food_id = ? AND amount_unit = 'g' AND sat_fat IS NULL AND " +
+                "mono_fat IS NULL AND poly_fat IS NULL AND sugar IS NULL AND fiber IS NULL AND salt IS NULL AND " +
+                "nutriscore IS NULL AND nova IS NULL",
+            food.id,
+        ) { it.getLong(1) to it.getDouble(2) }
+        rows.forEach { (entryId, grams) ->
+            val e = x?.times(grams / 100.0)
+            exec(
+                "UPDATE log_entries SET sat_fat = ?, mono_fat = ?, poly_fat = ?, sugar = ?, fiber = ?, salt = ?, " +
+                    "nutriscore = ?, nova = ? WHERE id = ?",
+                e?.saturatedFat, e?.monounsaturatedFat, e?.polyunsaturatedFat, e?.sugar, e?.fiber, e?.salt,
+                food.nutriScore, food.nova, entryId,
+            )
+        }
+        return rows.size
     }
 
     fun deleteFood(id: Long) {
@@ -147,9 +229,12 @@ class TrackingStore(
         if (grams <= 0) throw BadRequest("Bitte eine Menge angeben")
         db.tx {
             val id = if (food.id == 0L) saveFoodTx(userId, food) else food.id
-            val n = Nutrition.per100(food.per100, grams)
-            insertLog(userId, LogEntry(day = day, name = food.displayName, amount = grams, amountUnit = "g",
-                kcal = n.kcal, protein = n.protein, carbs = n.carbs, fat = n.fat, foodId = id))
+            // Gespeicherte Angaben bevorzugen (enthalten ggf. nachgetragene Zusatzwerte)
+            val f = queryOne(foodSelect("f.id = ?"), userId, id) { toFood(it) } ?: food
+            val n = Nutrition.per100(f.per100, grams)
+            insertLog(userId, LogEntry(day = day, name = f.displayName, amount = grams, amountUnit = "g",
+                kcal = n.kcal, protein = n.protein, carbs = n.carbs, fat = n.fat, foodId = id,
+                extra = f.extra100?.times(grams / 100.0), nutriScore = f.nutriScore, nova = f.nova))
             touch(userId, id)
         }
         events.emit(Events.LOG, Events.FOODS, userId = userId)
@@ -179,10 +264,14 @@ class TrackingStore(
         db.tx {
             val e = ownEntry(userId, id)
             if (e.amount <= 0.0 || amount <= 0.0) return@tx
-            val n = e.nutrition * (amount / e.amount)
+            val factor = amount / e.amount
+            val n = e.nutrition * factor
+            val x = e.extra?.times(factor)
             exec(
-                "UPDATE log_entries SET amount = ?, kcal = ?, protein = ?, carbs = ?, fat = ? WHERE id = ?",
-                amount, n.kcal, n.protein, n.carbs, n.fat, id,
+                "UPDATE log_entries SET amount = ?, kcal = ?, protein = ?, carbs = ?, fat = ?, sat_fat = ?, " +
+                    "mono_fat = ?, poly_fat = ?, sugar = ?, fiber = ?, salt = ? WHERE id = ?",
+                amount, n.kcal, n.protein, n.carbs, n.fat, x?.saturatedFat, x?.monounsaturatedFat,
+                x?.polyunsaturatedFat, x?.sugar, x?.fiber, x?.salt, id,
             )
         }
         events.emit(Events.LOG, userId = userId)
@@ -224,12 +313,16 @@ class TrackingStore(
             ?: throw NotFound("Eintrag nicht gefunden")
 
     private fun Tx.insertLog(userId: Long, e: LogEntry) {
+        val x = NutritionExtra.orNull(e.extra)
         insert(
             "INSERT INTO log_entries (user_id, day, time, name, amount, amount_unit, kcal, protein, carbs, fat, " +
-                "food_id, recipe_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, " +
-                "(SELECT id FROM foods WHERE id = ?), (SELECT id FROM recipes WHERE id = ?))",
+                "food_id, recipe_id, sat_fat, mono_fat, poly_fat, sugar, fiber, salt, nutriscore, nova) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, " +
+                "(SELECT id FROM foods WHERE id = ?), (SELECT id FROM recipes WHERE id = ?), ?, ?, ?, ?, ?, ?, ?, ?)",
             userId, e.day, if (e.time > 0) e.time else System.currentTimeMillis(), e.name, e.amount, e.amountUnit,
             e.kcal, e.protein, e.carbs, e.fat, e.foodId, e.recipeId,
+            x?.saturatedFat, x?.monounsaturatedFat, x?.polyunsaturatedFat, x?.sugar, x?.fiber, x?.salt,
+            e.nutriScore?.lowercase()?.takeIf { it in NUTRI_SCORES }, e.nova?.takeIf { it in 1..4 },
         )
     }
 
@@ -397,6 +490,9 @@ class TrackingStore(
             carbs100 = rs.getDouble("carbs100"),
             fat100 = rs.getDouble("fat100"),
             servingGrams = rs.getDoubleOrNull("serving_grams"),
+            extra100 = extra(rs, "sat_fat100", "mono_fat100", "poly_fat100", "sugar100", "fiber100", "salt100"),
+            nutriScore = rs.getString("nutriscore"),
+            nova = rs.getLongOrNull("nova")?.toInt(),
             favorite = rs.getBool("fav"),
             lastUsed = rs.getLong("used"),
             createdAt = rs.getLong("created_at"),
@@ -415,6 +511,25 @@ class TrackingStore(
             fat = rs.getDouble("fat"),
             foodId = rs.getLongOrNull("food_id"),
             recipeId = rs.getString("recipe_id"),
+            extra = extra(rs, "sat_fat", "mono_fat", "poly_fat", "sugar", "fiber", "salt"),
+            nutriScore = rs.getString("nutriscore"),
+            nova = rs.getLongOrNull("nova")?.toInt(),
         )
+
+        private fun extra(rs: ResultSet, vararg columns: String): NutritionExtra? = NutritionExtra.orNull(
+            NutritionExtra(
+                saturatedFat = rs.getDoubleOrNull(columns[0]),
+                monounsaturatedFat = rs.getDoubleOrNull(columns[1]),
+                polyunsaturatedFat = rs.getDoubleOrNull(columns[2]),
+                sugar = rs.getDoubleOrNull(columns[3]),
+                fiber = rs.getDoubleOrNull(columns[4]),
+                salt = rs.getDoubleOrNull(columns[5]),
+            ),
+        )
+
+        val NUTRI_SCORES = setOf("a", "b", "c", "d", "e")
+
+        /** Ausführliche Angaben von Open Food Facts nach 30 Tagen neu holen. */
+        const val DETAILS_MAX_AGE = 30L * 24 * 60 * 60 * 1000
     }
 }

@@ -1,7 +1,7 @@
 // Gleiche Fälle wie core/src/test/…/IngredientParserTest.kt, damit Web und App gleich rechnen.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { dateToEpochDay, epochDayToDate, extractLinks, formatAmount, formatIngredient, parseIngredient, perLabel, sourceName, splitSteps } from './format.ts'
+import { dateToEpochDay, hasExtra, scaleExtra, unsaturatedFat, epochDayToDate, extractLinks, formatAmount, formatIngredient, parseIngredient, perLabel, sourceName, splitSteps } from './format.ts'
 
 const close = (a: number | null, b: number) => assert.ok(a !== null && Math.abs(a - b) < 0.001, `${a} != ${b}`)
 
@@ -86,4 +86,21 @@ test('splitSteps', () => {
 test('perLabel', () => {
   assert.equal(perLabel('Portionen'), 'pro Portion')
   assert.equal(perLabel('Stück'), 'pro Stück')
+})
+
+test('weitere Nährwerte skalieren und ungesättigte Fette', () => {
+  const x = { saturatedFat: 4, sugar: 10, fiber: null }
+  assert.deepEqual(scaleExtra(x, 0.5), {
+    saturatedFat: 2,
+    monounsaturatedFat: null,
+    polyunsaturatedFat: null,
+    sugar: 5,
+    fiber: null,
+    salt: null,
+  })
+  assert.deepEqual(unsaturatedFat(x, 10), { value: 6, estimated: true })
+  assert.deepEqual(unsaturatedFat({ monounsaturatedFat: 3, polyunsaturatedFat: 1, saturatedFat: 2 }, 10), { value: 4, estimated: false })
+  assert.equal(unsaturatedFat({ sugar: 1 }, 10), null)
+  assert.equal(hasExtra({ sugar: null }), false)
+  assert.equal(hasExtra({ salt: 0 }), true)
 })

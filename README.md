@@ -13,7 +13,7 @@ Ab Version 1.0 liegen alle Daten auf dem Kochbuch-Server: Rezepte, Wochenplan un
 - **Bring!**: offizieller Bring-Import für Web-Rezepte, Zutatenliste teilen für alle anderen
 - **Kochmodus**: Display bleibt an; im Querformat links Zutaten, rechts Zubereitung
 - **Nährwerte**: kcal, Eiweiß, Kohlenhydrate und Fett pro Portion – automatisch aus Chefkoch/schema.org, per KI oder aus Kochbuch-Text („450 kcal, 20 g E …“), selbst eintragbar oder aus den Zutaten berechnet (jede Zutat einem Lebensmittel aus [Open Food Facts](https://openfoodfacts.org) oder einem eigenen zuordnen)
-- **Kalorien-Tracking** (Tab unten): Tagebuch mit Tagesziel für kcal und Makros (in %), Suche in eigenen Lebensmitteln und Open Food Facts, Barcode-Scanner (offline), Favoriten (per Stern merken – stehen oben in der Auswahl), Schnelleintrag, Rezepte anteilig eintragen („wie viel % hast du gegessen?“), Kalender mit Verlauf
+- **Kalorien-Tracking** (Tab unten): Tagebuch mit Tagesziel für kcal und Makros (in %), Suche in eigenen Lebensmitteln und Open Food Facts, Barcode-Scanner (offline), Favoriten (per Stern merken – stehen oben in der Auswahl), Schnelleintrag, Rezepte anteilig eintragen („wie viel % hast du gegessen?“), Kalender mit Verlauf; Antippen eines Eintrags zeigt bei Produkten von Open Food Facts Nutri-Score, NOVA-Gruppe (Verarbeitungsgrad), gesättigte/ungesättigte Fettsäuren, Zucker, Ballaststoffe, Salz sowie Zutaten, Allergene und Zusatzstoffe
 - **Sicherung**: Export/Import als ZIP (recipes.json im schema.org-Format + Fotos, inkl. Tracking-Daten)
 
 ## Installation über Obtainium

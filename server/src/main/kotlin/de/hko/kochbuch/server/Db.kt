@@ -159,6 +159,27 @@ class Db(file: File) {
                 // Startkategorien wie in der App
                 "INSERT INTO categories (name, position) VALUES ('Salat', 0), ('Hauptgericht', 1), ('Süßes', 2), ('Soßen', 3)",
             ),
+            // 2: weitere Nährwerte, Nutri-Score, NOVA und ausführliche Angaben von Open Food Facts
+            listOf(
+                "ALTER TABLE foods ADD COLUMN sat_fat100 REAL",
+                "ALTER TABLE foods ADD COLUMN mono_fat100 REAL",
+                "ALTER TABLE foods ADD COLUMN poly_fat100 REAL",
+                "ALTER TABLE foods ADD COLUMN sugar100 REAL",
+                "ALTER TABLE foods ADD COLUMN fiber100 REAL",
+                "ALTER TABLE foods ADD COLUMN salt100 REAL",
+                "ALTER TABLE foods ADD COLUMN nutriscore TEXT",
+                "ALTER TABLE foods ADD COLUMN nova INTEGER",
+                "ALTER TABLE foods ADD COLUMN details_json TEXT",
+                "ALTER TABLE foods ADD COLUMN details_at INTEGER NOT NULL DEFAULT 0",
+                "ALTER TABLE log_entries ADD COLUMN sat_fat REAL",
+                "ALTER TABLE log_entries ADD COLUMN mono_fat REAL",
+                "ALTER TABLE log_entries ADD COLUMN poly_fat REAL",
+                "ALTER TABLE log_entries ADD COLUMN sugar REAL",
+                "ALTER TABLE log_entries ADD COLUMN fiber REAL",
+                "ALTER TABLE log_entries ADD COLUMN salt REAL",
+                "ALTER TABLE log_entries ADD COLUMN nutriscore TEXT",
+                "ALTER TABLE log_entries ADD COLUMN nova INTEGER",
+            ),
         )
     }
 }

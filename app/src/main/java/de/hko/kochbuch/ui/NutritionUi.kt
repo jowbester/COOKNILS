@@ -160,12 +160,18 @@ fun AmountDialog(
         },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text(food.displayName, style = MaterialTheme.typography.titleSmall)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(food.displayName, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f, fill = false))
+                    ScoreBadges(food.nutriScore, food.nova, modifier = Modifier.padding(start = 6.dp))
+                }
                 Text(
                     "pro 100 g: ${nutritionLine(food.per100)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                extraLine(food.extra100).takeIf { it.isNotEmpty() }?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 hint?.let {
                     Spacer(Modifier.height(6.dp))
                     Text(it, style = MaterialTheme.typography.bodySmall)

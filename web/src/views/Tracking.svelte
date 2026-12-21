@@ -15,11 +15,13 @@
     sumNutrition,
     todayEpochDay,
   } from '../lib/format.ts'
+  import FoodInfo from '../lib/FoodInfo.svelte'
   import GoalBar from '../lib/GoalBar.svelte'
   import Icon from '../lib/Icon.svelte'
   import Modal from '../lib/Modal.svelte'
   import NutritionView from '../lib/Nutrition.svelte'
   import { router } from '../lib/router.svelte.ts'
+  import Scores from '../lib/Scores.svelte'
   import { store } from '../lib/store.svelte.ts'
   import type { LogEntry, NutritionGoal } from '../lib/types.ts'
 
@@ -166,7 +168,7 @@
         <li>
           <button class="list-item" onclick={() => open(e)}>
             <span class="grow">
-              <span class="title">{e.name}</span>
+              <span class="title">{e.name} <Scores nutriScore={e.nutriScore} nova={e.nova} /></span>
               <span class="sub">
                 {[amountText(e), `E ${gramText(e.protein)} · KH ${gramText(e.carbs)} · F ${gramText(e.fat)}`].filter(Boolean).join(' · ')}
               </span>
@@ -192,6 +194,7 @@
         </label>
       {/if}
       <NutritionView n={editable && amountValue && e.amount > 0 ? scaleNutrition(e, amountValue / e.amount) : e} />
+      <FoodInfo entry={e} factor={editable && amountValue && e.amount > 0 ? amountValue / e.amount : 1} />
       <label class="field">
         <span>Tag</span>
         <input

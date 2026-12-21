@@ -6,6 +6,7 @@
   import FoodEditor from './FoodEditor.svelte'
   import { foodName, formatNumber } from './format.ts'
   import Icon from './Icon.svelte'
+  import Scores from './Scores.svelte'
   import Modal from './Modal.svelte'
   import { store } from './store.svelte.ts'
   import type { Food } from './types.ts'
@@ -119,7 +120,7 @@
   <li>
     <div class="list-item food">
       <button class="grow pick" onclick={() => onpick(food)}>
-        <div class="title">{foodName(food)}</div>
+        <div class="title">{foodName(food)} <Scores nutriScore={food.nutriScore} nova={food.nova} /></div>
         <div class="sub">
           {formatNumber(food.kcal100)} kcal / 100 g{food.servingGrams ? ` · Portion ${formatNumber(food.servingGrams)} g` : ''}{food.source ===
           'off'

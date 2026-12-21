@@ -3,6 +3,7 @@
   import { foodName, formatNumber, inputText, nutritionLine, parseDecimal, per100, per100Of } from './format.ts'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
+  import Scores from './Scores.svelte'
   import NutritionView from './Nutrition.svelte'
   import type { Food } from './types.ts'
 
@@ -32,6 +33,20 @@
   let grams = $state(inputText(initialGrams ?? food.servingGrams ?? 100))
   const g = $derived(parseDecimal(grams))
   const portion = $derived(food.servingGrams ?? null)
+  const extraLine = $derived.by(() => {
+    const x = food.extra100
+    if (!x) return ''
+    const parts: [string, number | null | undefined][] = [
+      ['gesättigte Fettsäuren', x.saturatedFat],
+      ['Zucker', x.sugar],
+      ['Ballaststoffe', x.fiber],
+      ['Salz', x.salt],
+    ]
+    return parts
+      .filter((p): p is [string, number] => p[1] != null)
+      .map(([l, v]) => `${l} ${formatNumber(v, v < 10 ? 1 : 0)} g`)
+      .join(' · ')
+  })
 </script>
 
 <Modal {title} {onclose}>
@@ -47,8 +62,9 @@
       </button>
     {/if}
   {/snippet}
-  <div class="name">{foodName(food)}</div>
+  <div class="name">{foodName(food)} <Scores nutriScore={food.nutriScore} nova={food.nova} /></div>
   <div class="muted small">pro 100 g: {nutritionLine(per100Of(food))}</div>
+  {#if extraLine}<div class="muted small">{extraLine}</div>{/if}
   {#if hint}<p class="small">{hint}</p>{/if}
   <label class="field amount">
     <span>Menge (g)</span>

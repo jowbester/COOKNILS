@@ -439,6 +439,13 @@ private fun Route.trackingRoutes(app: KochbuchServer) {
         call.respond(io { app.tracking.food(user.id, call.idParam()) } ?: throw NotFound("Lebensmittel nicht gefunden"))
     }
 
+    /** Ausführliche Angaben; bei Produkten von Open Food Facts beim ersten Öffnen nachgeladen. */
+    get("/foods/{id}/details") {
+        val user = call.user(app)
+        val id = call.idParam()
+        call.respond(io { app.tracking.foodDetails(user.id, id) { code -> app.off.details(code) } })
+    }
+
     post("/foods") {
         val user = call.user(app)
         val food = call.receive<Food>()

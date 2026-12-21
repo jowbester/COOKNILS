@@ -89,4 +89,51 @@ class ParserTest {
         assertEquals(65.0, list[0].kcal100, 0.1) // 272 kJ
         assertNull(OffParser.productResponse(Json.parseToJsonElement("""{"status":0}""").jsonObject))
     }
+
+    @Test
+    fun openFoodFactsDetails() {
+        val json = """
+            {"code":"4000000000002","status":1,"product":{"code":"4000000000002",
+             "product_name_de":"Schoko-Müsli","brands":"Beispiel","nutriscore_grade":"d","nova_group":4,
+             "quantity":"500 g","image_front_url":"https://images.openfoodfacts.org/x/front_de.400.jpg",
+             "ingredients_text_de":"Hafer (52 %), Zucker, _Milch_pulver,  Kakao",
+             "allergens_tags":["en:milk","en:gluten"],"traces_tags":["en:nuts","de:kokos"],
+             "additives_tags":["en:e322","en:e322i","en:e999"],"labels_tags":["en:vegetarian","en:some-label"],
+             "nutrient_levels":{"fat":"moderate","saturated-fat":"high","sugars":"high","salt":"low","x":"weird"},
+             "nutriments":{"energy-kcal_100g":420,"proteins_100g":9,"carbohydrates_100g":62,"fat_100g":14,
+               "saturated-fat_100g":"5,5","sugars_100g":24,"fiber_100g":7.1,"sodium_100g":0.1}}}
+        """.trimIndent()
+        val d = OffParser.detailsResponse(Json.parseToJsonElement(json).jsonObject)
+        assertNotNull(d)
+        val food = d!!.food
+        assertEquals("d", food.nutriScore)
+        assertEquals(4, food.nova)
+        val x = food.extra100!!
+        assertEquals(5.5, x.saturatedFat!!, 0.001)
+        assertEquals(24.0, x.sugar!!, 0.001)
+        assertEquals(7.1, x.fiber!!, 0.001)
+        assertEquals(0.25, x.salt!!, 0.001) // aus Natrium
+        assertNull(x.monounsaturatedFat)
+        assertEquals(8.5, x.unsaturatedFat(food.fat100)!!, 0.001)
+        assertEquals("Hafer (52 %), Zucker, Milchpulver, Kakao", d.ingredients)
+        assertEquals(listOf("Milch", "Gluten"), d.allergens)
+        assertEquals(listOf("Schalenfrüchte (Nüsse)", "Kokos"), d.traces)
+        assertEquals(listOf("E322 Lecithine", "E322i Lecithine", "E999"), d.additives)
+        assertEquals(listOf("Vegetarisch"), d.labels)
+        assertEquals("500 g", d.quantity)
+        assertEquals(mapOf("fat" to "moderate", "saturated-fat" to "high", "sugars" to "high", "salt" to "low"), d.nutrientLevels)
+        assertEquals("https://de.openfoodfacts.org/produkt/4000000000002", d.url)
+    }
+
+    @Test
+    fun openFoodFactsIgnoresUnknownScores() {
+        val json = """
+            {"product":{"code":"5","product_name":"Wasser","nutriscore_grade":"not-applicable","nova_group":"",
+             "nutriments":{"energy-kcal_100g":0}}}
+        """.trimIndent()
+        val food = OffParser.productResponse(Json.parseToJsonElement(json).jsonObject)!!
+        assertNull(food.nutriScore)
+        assertNull(food.nova)
+        assertNull(food.extra100)
+    }
 }

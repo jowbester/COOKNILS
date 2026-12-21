@@ -40,6 +40,9 @@ class TrackingRepository(
         if (e.code == 404) null else throw e
     }
 
+    /** Ausführliche Angaben (bei Produkten von Open Food Facts beim ersten Mal vom Server nachgeladen). */
+    suspend fun foodDetails(id: Long): de.hko.kochbuch.api.FoodDetails = api.get("api/foods/$id/details")
+
     suspend fun searchLocal(query: String): List<FoodEntity> =
         if (query.isBlank()) emptyList() else api.get("api/foods?q=${Uri.encode(query.trim())}")
 
