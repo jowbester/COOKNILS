@@ -80,7 +80,7 @@
       <div class="row top">
         <div class="grow stack scores">
           <Scores {nutriScore} {nova} large />
-          {#if nova}<div class="small muted">NOVA {nova}: {NOVA_LABELS[nova]}</div>{/if}
+          {#if nova}<div class="small muted">NOVA {nova}: {NOVA_LABELS[nova]}{details?.novaEstimated ? ' (von der KI geschätzt)' : ''}</div>{/if}
           {#if details?.quantity}<div class="small muted">Packung: {details.quantity}</div>{/if}
         </div>
         {#if details?.imageUrl}

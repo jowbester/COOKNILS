@@ -216,7 +216,7 @@
 
 {#if notFound}
   <Modal title="Produkt nicht gefunden" onclose={() => (notFound = null)}>
-    <p>Barcode {notFound} ist weder gespeichert noch bei Open Food Facts bekannt. Selbst anlegen?</p>
+    <p>Barcode {notFound} ist weder gespeichert noch bei Open Food Facts bekannt. Selbst anlegen – von Hand oder mit KI aus Fotos der Verpackung?</p>
     {#snippet actions()}
       <button class="btn text" onclick={() => (notFound = null)}>Abbrechen</button>
       <button

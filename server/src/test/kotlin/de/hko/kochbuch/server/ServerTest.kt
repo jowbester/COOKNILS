@@ -35,6 +35,7 @@ import io.ktor.client.request.post
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsText
 import io.ktor.client.statement.readRawBytes
 import io.ktor.http.ContentType
 import io.ktor.http.Headers
@@ -301,6 +302,52 @@ class ServerTest {
         val failed = app.tracking.foodDetails(user, offlineId) { throw IOException("weg") }
         assertNotNull(failed.message)
         assertEquals("Joghurt", failed.food.name)
+    }
+
+    @Test
+    fun customFoodWithDetails() = test { client ->
+        val nils = client.setupAdmin()
+        val details = FoodDetails(
+            food = Food(
+                name = "Müsliriegel", barcode = "4000000000009", kcal100 = 400.0, fat100 = 15.0,
+                extra100 = NutritionExtra(saturatedFat = 6.0, sugar = 30.0), nova = 4,
+            ),
+            ingredients = "Haferflocken, Glukosesirup, Aroma", allergens = listOf("Gluten"), novaEstimated = true,
+        )
+        val saved = client.postJson<Food>("/api/foods/details", nils, details)
+        assertEquals("custom", saved.source)
+        assertEquals(4, saved.nova)
+        assertEquals(30.0, saved.extra100!!.sugar!!, 0.01)
+        val loaded = client.get("/api/foods/${saved.id}/details") { bearerAuth(nils) }.body<FoodDetails>()
+        assertEquals("Haferflocken, Glukosesirup, Aroma", loaded.ingredients)
+        assertEquals(listOf("Gluten"), loaded.allergens)
+        assertTrue(loaded.novaEstimated)
+        assertEquals("Müsliriegel", loaded.food.name)
+        // Barcode wird jetzt gefunden
+        assertEquals(saved.id, client.get("/api/foods/barcode/4000000000009") { bearerAuth(nils) }.body<Food>().id)
+        // Eigene Lebensmittel: Zusatzwerte lassen sich im Editor auch leeren, Zutaten bleiben
+        val edited = client.postJson<Food>("/api/foods", nils, saved.copy(extra100 = NutritionExtra(sugar = 28.0)))
+        assertNull(edited.extra100!!.saturatedFat)
+        assertEquals(28.0, edited.extra100!!.sugar!!, 0.01)
+        assertEquals(
+            "Haferflocken, Glukosesirup, Aroma",
+            client.get("/api/foods/${saved.id}/details") { bearerAuth(nils) }.body<FoodDetails>().ingredients,
+        )
+        // Ohne KI-Schlüssel: verständlicher Fehler
+        val jpeg = java.io.ByteArrayOutputStream().also {
+            javax.imageio.ImageIO.write(java.awt.image.BufferedImage(20, 20, java.awt.image.BufferedImage.TYPE_INT_RGB), "jpg", it)
+        }.toByteArray()
+        val r = client.submitFormWithBinaryData(
+            "/api/foods/ai",
+            formData {
+                append("file", jpeg, Headers.build {
+                    append(HttpHeaders.ContentType, "image/jpeg")
+                    append(HttpHeaders.ContentDisposition, "filename=\"x.jpg\"")
+                })
+            },
+        ) { bearerAuth(nils) }
+        assertEquals(HttpStatusCode.BadRequest, r.status)
+        assertTrue(r.bodyAsText().contains("Schlüssel"))
     }
 
     @Test

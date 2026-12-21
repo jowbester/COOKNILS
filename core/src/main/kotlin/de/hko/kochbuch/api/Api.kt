@@ -270,7 +270,14 @@ data class FoodDetails(
     val fetchedAt: Long = 0,
     /** Hinweis, wenn Open Food Facts gerade nicht erreichbar war */
     val message: String? = null,
-)
+    /** NOVA-Gruppe wurde von der KI anhand der Zutaten geschätzt */
+    val novaEstimated: Boolean = false,
+) {
+    /** Enthält mehr als nur das Lebensmittel selbst */
+    val hasContent
+        get() = !ingredients.isNullOrBlank() || allergens.isNotEmpty() || traces.isNotEmpty() ||
+            additives.isNotEmpty() || labels.isNotEmpty() || !quantity.isNullOrBlank()
+}
 
 @Serializable
 data class DayTotal(val day: Long, val kcal: Double, val protein: Double, val carbs: Double, val fat: Double)

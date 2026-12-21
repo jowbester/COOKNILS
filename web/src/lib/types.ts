@@ -126,6 +126,8 @@ export interface FoodDetails {
   url?: string | null
   fetchedAt: number
   message?: string | null
+  /** NOVA-Gruppe von der KI geschätzt */
+  novaEstimated?: boolean
 }
 
 export interface DayTotal { day: number; kcal: number; protein: number; carbs: number; fat: number }

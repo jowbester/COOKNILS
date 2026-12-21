@@ -81,7 +81,6 @@ class TrackingStore(
             food.kcal100, food.protein100, food.carbs100, food.fat100, food.servingGrams,
         )
         val x = food.extra100
-        // Zusatzangaben: unbekannt (null) überschreibt Bekanntes nicht, z. B. bei älteren App-Versionen
         val extras = arrayOf<Any?>(
             x?.saturatedFat, x?.monounsaturatedFat, x?.polyunsaturatedFat, x?.sugar, x?.fiber, x?.salt,
             food.nutriScore?.lowercase()?.takeIf { it in NUTRI_SCORES }, food.nova?.takeIf { it in 1..4 },
@@ -91,12 +90,17 @@ class TrackingStore(
             id = queryOne("SELECT id FROM foods WHERE barcode = ? AND source = 'off'", food.barcode) { it.getLong(1) } ?: 0L
         }
         if (id != 0L) {
+            // Eigene Lebensmittel: Zusatzwerte wie eingegeben (auch leeren); Open Food Facts: Bekanntes behalten
+            val set = if (food.source == Food.SOURCE_CUSTOM) {
+                listOf("sat_fat100", "mono_fat100", "poly_fat100", "sugar100", "fiber100", "salt100", "nutriscore", "nova")
+                    .joinToString(", ") { "$it = ?" }
+            } else {
+                listOf("sat_fat100", "mono_fat100", "poly_fat100", "sugar100", "fiber100", "salt100", "nutriscore", "nova")
+                    .joinToString(", ") { "$it = COALESCE(?, $it)" }
+            }
             val updated = exec(
                 "UPDATE foods SET name = ?, brand = ?, barcode = ?, source = ?, kcal100 = ?, protein100 = ?, " +
-                    "carbs100 = ?, fat100 = ?, serving_grams = ?, sat_fat100 = COALESCE(?, sat_fat100), " +
-                    "mono_fat100 = COALESCE(?, mono_fat100), poly_fat100 = COALESCE(?, poly_fat100), " +
-                    "sugar100 = COALESCE(?, sugar100), fiber100 = COALESCE(?, fiber100), salt100 = COALESCE(?, salt100), " +
-                    "nutriscore = COALESCE(?, nutriscore), nova = COALESCE(?, nova) WHERE id = ?",
+                    "carbs100 = ?, fat100 = ?, serving_grams = ?, $set WHERE id = ?",
                 *values, *extras, id,
             )
             if (updated == 0) throw NotFound("Lebensmittel nicht gefunden")
@@ -121,11 +125,14 @@ class TrackingStore(
     fun foodDetails(userId: Long, id: Long, fetch: (String) -> FoodDetails?): FoodDetails {
         val food = food(userId, id) ?: throw NotFound("Lebensmittel nicht gefunden")
         val barcode = food.barcode
-        if (food.source != Food.SOURCE_OFF || barcode.isNullOrBlank()) return FoodDetails(food)
         val (cachedJson, cachedAt) = db.tx {
             queryOne("SELECT details_json, details_at FROM foods WHERE id = ?", id) { it.getString(1) to it.getLong(2) }
         } ?: (null to 0L)
         val cached = cachedJson?.let { runCatching { apiJson.decodeFromString(FoodDetails.serializer(), it) }.getOrNull() }
+        // Eigene Lebensmittel: nur, was beim Anlegen (z. B. per KI) gespeichert wurde
+        if (food.source != Food.SOURCE_OFF || barcode.isNullOrBlank()) {
+            return cached?.copy(food = food, fetchedAt = 0, message = null) ?: FoodDetails(food)
+        }
         if (cached != null && System.currentTimeMillis() - cachedAt < DETAILS_MAX_AGE) return cached.copy(food = food)
 
         val fetched = try {
@@ -157,6 +164,32 @@ class TrackingStore(
         events.emit(Events.FOODS)
         if (backfilled > 0) events.emit(Events.LOG)
         return fetched.copy(food = food(userId, id)!!, fetchedAt = now)
+    }
+
+    /**
+     * Eigenes Lebensmittel samt Zutaten, Allergenen usw. speichern (z. B. von der KI aus Fotos ausgelesen).
+     * Gibt die ID zurück.
+     */
+    fun saveFoodWithDetails(userId: Long, details: FoodDetails): Long {
+        val food = details.food
+        if (food.name.isBlank()) throw BadRequest("Bitte einen Namen angeben")
+        val id = db.tx {
+            val id = saveFoodTx(userId, food)
+            if (food.source == Food.SOURCE_CUSTOM) {
+                val json = if (details.hasContent || details.novaEstimated) {
+                    apiJson.encodeToString(
+                        FoodDetails.serializer(),
+                        details.copy(food = Food(name = "", kcal100 = 0.0), message = null, url = null, imageUrl = null),
+                    )
+                } else {
+                    null
+                }
+                exec("UPDATE foods SET details_json = ?, details_at = ? WHERE id = ?", json, System.currentTimeMillis(), id)
+            }
+            id
+        }
+        events.emit(Events.FOODS)
+        return id
     }
 
     /** Einträgen dieses Lebensmittels, denen Zusatzangaben noch ganz fehlen, diese nachtragen. */

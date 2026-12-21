@@ -5,6 +5,7 @@ import de.hko.kochbuch.api.AmountInput
 import de.hko.kochbuch.api.DayInput
 import de.hko.kochbuch.api.FavoriteFoodInput
 import de.hko.kochbuch.api.FlagInput
+import de.hko.kochbuch.api.FoodDetails
 import de.hko.kochbuch.api.LinkIngredientInput
 import de.hko.kochbuch.api.LogFoodInput
 import de.hko.kochbuch.api.LogQuickInput
@@ -17,6 +18,8 @@ import de.hko.kochbuch.domain.IngredientParser
 import de.hko.kochbuch.domain.Nutrition
 import de.hko.kochbuch.domain.RecipeNutritionCalc
 import kotlinx.coroutines.flow.Flow
+import okhttp3.MultipartBody
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.time.LocalDate
 
 /** Lebensmittel, Ernährungstagebuch (je Person) und Nährwerte von Rezepten – alles auf dem Server. */
@@ -41,7 +44,24 @@ class TrackingRepository(
     }
 
     /** Ausführliche Angaben (bei Produkten von Open Food Facts beim ersten Mal vom Server nachgeladen). */
-    suspend fun foodDetails(id: Long): de.hko.kochbuch.api.FoodDetails = api.get("api/foods/$id/details")
+    suspend fun foodDetails(id: Long): FoodDetails = api.get("api/foods/$id/details")
+
+    /** Fotos einer Verpackung (JPEG) von der KI auslesen lassen; das Ergebnis ist noch nicht gespeichert. */
+    suspend fun foodFromPhotos(jpegs: List<ByteArray>, barcode: String?): FoodDetails {
+        val body = MultipartBody.Builder().setType(MultipartBody.FORM)
+        barcode?.takeIf { it.isNotBlank() }?.let { body.addFormDataPart("barcode", it) }
+        jpegs.forEachIndexed { i, bytes ->
+            body.addFormDataPart("file", "foto${i + 1}.jpg", bytes.toRequestBody(Api.JPEG))
+        }
+        return api.upload("api/foods/ai", body.build())
+    }
+
+    /** Eigenes Lebensmittel mit Zutaten, Allergenen usw. speichern. */
+    suspend fun saveFoodWithDetails(details: FoodDetails): FoodEntity {
+        val saved: FoodEntity = api.post("api/foods/details", details)
+        live.touch(Live.FOODS)
+        return saved
+    }
 
     suspend fun searchLocal(query: String): List<FoodEntity> =
         if (query.isBlank()) emptyList() else api.get("api/foods?q=${Uri.encode(query.trim())}")

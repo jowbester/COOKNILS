@@ -2,6 +2,9 @@ package de.hko.kochbuch.server.importer
 
 import de.hko.kochbuch.api.AiProviderInfo
 import de.hko.kochbuch.api.AiSettings
+import de.hko.kochbuch.api.Food
+import de.hko.kochbuch.api.FoodDetails
+import de.hko.kochbuch.api.NutritionExtra
 import de.hko.kochbuch.api.RecipeInput
 import de.hko.kochbuch.domain.Nutrition
 import de.hko.kochbuch.domain.NutritionText
@@ -105,11 +108,22 @@ class AiClient(private val http: OkHttpClient) {
     fun recipeFromText(config: AiConfig, pageText: String, categories: List<String>): RecipeInput =
         ask(config, emptyList(), "Hier ist der Text einer Webseite. Lies das Rezept daraus aus.\n\n$pageText", categories)
 
-    private fun ask(config: AiConfig, images: List<String>, text: String, categories: List<String>): RecipeInput {
+    private fun ask(config: AiConfig, images: List<String>, text: String, categories: List<String>): RecipeInput =
+        parseAnswer(complete(config, systemPrompt(categories), images, text))
+
+    /** Fotos einer Verpackung (vorne, hinten, Nährwerttabelle) → eigenes Lebensmittel mit Zutaten usw. */
+    fun foodFromImages(config: AiConfig, images: List<BufferedImage>): FoodDetails {
+        val encoded = images.map { Base64.getEncoder().encodeToString(Images.toJpeg(Images.scale(it, 1568))) }
+        val text = "Die Fotos zeigen dieselbe Lebensmittelverpackung von verschiedenen Seiten. Lies das Produkt aus."
+        return parseFood(complete(config, FOOD_PROMPT, encoded, text))
+    }
+
+    /** Fragt die KI und gibt den Antworttext zurück. */
+    private fun complete(config: AiConfig, system: String, images: List<String>, text: String): String {
         if (config.apiKey.isBlank()) throw BadRequest("Kein KI-API-Schlüssel hinterlegt (Einstellungen)")
         val model = config.effectiveModel
         if (model.isBlank()) throw BadRequest("Kein KI-Modell eingetragen (Einstellungen)")
-        val request = AiProtocol.buildRequest(config, model, systemPrompt(categories), images, text)
+        val request = AiProtocol.buildRequest(config, model, system, images, text)
         val name = config.provider.label
 
         val responseText = http.newCall(request).execute().use { response ->
@@ -131,7 +145,62 @@ class AiClient(private val http: OkHttpClient) {
             }
             body
         }
-        return parseAnswer(AiProtocol.extractAnswer(config.provider, responseText))
+        return AiProtocol.extractAnswer(config.provider, responseText)
+    }
+
+    fun parseFood(answer: String): FoodDetails {
+        val start = answer.indexOf('{')
+        val end = answer.lastIndexOf('}')
+        if (start < 0 || end <= start) throw IOException("Die KI hat kein Lebensmittel erkannt")
+        val obj = json.parseToJsonElement(answer.substring(start, end + 1)).jsonObject
+        obj["error"]?.let { if (it !is JsonNull) throw IOException(it.jsonPrimitive.content) }
+
+        fun str(o: JsonObject, k: String) = (o[k] as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()?.ifEmpty { null }
+        fun num(o: JsonObject?, k: String): Double? {
+            val p = o?.get(k) as? JsonPrimitive ?: return null
+            if (p is JsonNull) return null
+            return p.content.replace(',', '.').replace(Regex("[^0-9.]"), "").toDoubleOrNull()?.takeIf { it >= 0 }
+        }
+        fun list(k: String) = SchemaRecipe.strings(obj[k]).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+
+        val name = str(obj, "name") ?: throw IOException("Die KI konnte keinen Produktnamen erkennen")
+        val n = obj["per100"] as? JsonObject
+        val kcal = num(n, "kcal") ?: num(n, "kj")?.let { it / 4.184 }
+            ?: throw IOException("Keine Nährwerttabelle erkannt – bitte auch die Seite mit den Nährwerten fotografieren")
+        val nova = num(obj, "nova")?.toInt()?.takeIf { it in 1..4 }
+        val food = Food(
+            name = name,
+            brand = str(obj, "brand").orEmpty(),
+            barcode = str(obj, "barcode")?.filter { it.isDigit() }?.takeIf { it.length in 8..14 },
+            source = Food.SOURCE_CUSTOM,
+            kcal100 = kcal,
+            protein100 = num(n, "protein") ?: 0.0,
+            carbs100 = num(n, "carbs") ?: 0.0,
+            fat100 = num(n, "fat") ?: 0.0,
+            servingGrams = num(obj, "servingGrams")?.takeIf { it > 0 },
+            extra100 = NutritionExtra.orNull(
+                NutritionExtra(
+                    saturatedFat = num(n, "saturatedFat"),
+                    monounsaturatedFat = num(n, "monounsaturatedFat"),
+                    polyunsaturatedFat = num(n, "polyunsaturatedFat"),
+                    sugar = num(n, "sugar"),
+                    fiber = num(n, "fiber"),
+                    salt = num(n, "salt"),
+                ),
+            ),
+            nutriScore = str(obj, "nutriScore")?.lowercase()?.takeIf { it in setOf("a", "b", "c", "d", "e") },
+            nova = nova,
+        )
+        return FoodDetails(
+            food = food,
+            ingredients = str(obj, "ingredients"),
+            allergens = list("allergens"),
+            traces = list("traces"),
+            additives = list("additives"),
+            labels = list("labels"),
+            quantity = str(obj, "quantity"),
+            novaEstimated = nova != null,
+        )
     }
 
     fun parseAnswer(answer: String): RecipeInput {
@@ -160,6 +229,49 @@ class AiClient(private val http: OkHttpClient) {
             },
         )
     }
+
+    private val FOOD_PROMPT = """
+        Du liest Lebensmittelverpackungen von Fotos aus (Vorderseite, Rückseite, Nährwerttabelle, Zutatenliste).
+        Antworte AUSSCHLIESSLICH mit einem JSON-Objekt, ohne weiteren Text, in diesem Format:
+        {
+          "name": "Produktname auf Deutsch, z. B. Vollkorn-Haferflocken",
+          "brand": "Marke oder leer",
+          "quantity": "Packungsinhalt, z. B. 500 g, oder null",
+          "servingGrams": 40,
+          "barcode": "EAN-Ziffern unter dem Strichcode oder null",
+          "per100": {"kcal": 372, "protein": 13.5, "carbs": 58.7, "sugar": 1.2, "fat": 7.0,
+                     "saturatedFat": 1.3, "monounsaturatedFat": null, "polyunsaturatedFat": null,
+                     "fiber": 10.0, "salt": 0.02},
+          "ingredients": "Zutatenliste wie aufgedruckt oder null",
+          "allergens": ["Gluten"],
+          "traces": ["Schalenfrüchte (Nüsse)"],
+          "additives": ["E322 Lecithine"],
+          "labels": ["Bio"],
+          "nutriScore": null,
+          "nova": 1
+        }
+        Regeln:
+        - "per100": Werte pro 100 g (bei Getränken pro 100 ml) genau aus der Nährwerttabelle übernehmen, in Gramm,
+          kcal als Zahl. Steht nur kJ da, in kcal umrechnen (kJ / 4,184). Steht die Tabelle nur pro Portion da,
+          mit dem Portionsgewicht auf 100 g umrechnen. Fehlende Werte: null. Nichts schätzen.
+          "carbs" sind die gesamten Kohlenhydrate, "sugar" der Teil „davon Zucker“;
+          "saturatedFat" ist „davon gesättigte Fettsäuren“.
+        - "servingGrams": Gewicht einer Portion/eines Stücks in Gramm, wenn angegeben, sonst null.
+        - "ingredients": Zutatenliste vollständig und wörtlich (auf Deutsch, ggf. übersetzen), ohne „Zutaten:“ am Anfang.
+        - "allergens": Allergene aus der Zutatenliste (meist fett gedruckt) oder „Enthält …“, deutsche Namen der
+          14 Hauptallergene (Gluten, Krebstiere, Eier, Fisch, Erdnüsse, Soja, Milch, Schalenfrüchte (Nüsse), Sellerie,
+          Senf, Sesam, Schwefeldioxid/Sulfite, Lupinen, Weichtiere).
+        - "traces": nur aus „Kann Spuren von … enthalten“.
+        - "additives": Zusatzstoffe mit E-Nummer und Namen, soweit in der Zutatenliste erkennbar.
+        - "labels": aufgedruckte Siegel wie Bio, Vegan, Vegetarisch, Glutenfrei, Laktosefrei, Fairtrade, Ohne Gentechnik.
+        - "nutriScore": Buchstabe "a" bis "e" nur, wenn das Nutri-Score-Logo zu sehen ist (hervorgehobener Buchstabe), sonst null.
+        - "nova": Verarbeitungsgrad nach NOVA anhand der Zutaten einschätzen: 1 = unverarbeitet/minimal verarbeitet
+          (z. B. Obst, Gemüse, Milch, Haferflocken, Nüsse ohne Zusätze), 2 = verarbeitete Küchenzutat (Öl, Butter,
+          Zucker, Salz, Mehl), 3 = verarbeitetes Lebensmittel (wenige Zutaten wie Salz, Zucker, Öl zugesetzt: z. B.
+          Käse, Brot vom Bäcker, Gemüsekonserven), 4 = hochverarbeitet (industrielle Zutaten wie Aromen, Emulgatoren,
+          Süßstoffe, Geschmacksverstärker, modifizierte Stärke, Glukosesirup, Farbstoffe). Ohne Zutatenliste: null.
+        - Wenn keine Lebensmittelverpackung zu erkennen ist, antworte mit {"error": "kurze Begründung auf Deutsch"}.
+    """.trimIndent()
 
     private fun systemPrompt(categories: List<String>) = """
         Du liest Kochrezepte aus Fotos oder Texten aus und gibst sie strukturiert zurück.

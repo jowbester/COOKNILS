@@ -184,7 +184,7 @@ fun FoodInfoSection(entry: LogEntry, factor: Double, tracking: TrackingRepositor
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     ScoreBadges(nutriScore, nova, large = true)
                     nova?.let { NOVA_LABELS[it] }?.let {
-                        Text("NOVA $nova: $it", style = MaterialTheme.typography.bodySmall, color = muted)
+                        Text("NOVA $nova: $it" + if (d?.novaEstimated == true) " (von der KI geschätzt)" else "", style = MaterialTheme.typography.bodySmall, color = muted)
                     }
                     d?.quantity?.let { Text("Packung: $it", style = MaterialTheme.typography.bodySmall, color = muted) }
                 }

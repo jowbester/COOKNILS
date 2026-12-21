@@ -8,6 +8,7 @@ import de.hko.kochbuch.api.DayInput
 import de.hko.kochbuch.api.FavoriteFoodInput
 import de.hko.kochbuch.api.FlagInput
 import de.hko.kochbuch.api.Food
+import de.hko.kochbuch.api.FoodDetails
 import de.hko.kochbuch.api.IdResponse
 import de.hko.kochbuch.api.ImageResponse
 import de.hko.kochbuch.api.ImportResult
@@ -444,6 +445,33 @@ private fun Route.trackingRoutes(app: KochbuchServer) {
         val user = call.user(app)
         val id = call.idParam()
         call.respond(io { app.tracking.foodDetails(user.id, id) { code -> app.off.details(code) } })
+    }
+
+    /** Fotos einer Verpackung (vorne, hinten): KI liest das Lebensmittel aus. Wird noch nicht gespeichert. */
+    post("/foods/ai") {
+        val user = call.user(app)
+        val (files, fields) = call.uploads()
+        if (files.isEmpty()) throw BadRequest("Keine Fotos hochgeladen")
+        if (files.size > 4) throw BadRequest("Höchstens 4 Fotos")
+        val barcode = fields["barcode"]?.filter { it.isDigit() }?.ifEmpty { null }
+        call.respond(
+            io {
+                val images = files.map {
+                    runCatching { ImageIO.read(it.bytes.inputStream()) }.getOrNull()
+                        ?: throw BadRequest("„${it.name}“ ist kein lesbares Bild (bitte JPEG oder PNG)")
+                }
+                val d = app.ai.foodFromImages(app.aiConfig(user.id), images)
+                d.copy(food = d.food.copy(barcode = barcode ?: d.food.barcode))
+            },
+        )
+    }
+
+    /** Eigenes Lebensmittel mit Zutaten, Allergenen usw. speichern. */
+    post("/foods/details") {
+        val user = call.user(app)
+        val details = call.receive<FoodDetails>()
+        val id = io { app.tracking.saveFoodWithDetails(user.id, details) }
+        call.respond(io { app.tracking.food(user.id, id) }!!)
     }
 
     post("/foods") {

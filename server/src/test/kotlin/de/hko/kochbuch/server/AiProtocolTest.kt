@@ -1,5 +1,6 @@
 package de.hko.kochbuch.server
 
+import de.hko.kochbuch.server.importer.AiClient
 import de.hko.kochbuch.server.importer.AiConfig
 import de.hko.kochbuch.server.importer.AiProtocol
 import de.hko.kochbuch.server.importer.AiProvider
@@ -117,5 +118,42 @@ class AiProtocolTest {
     fun openRouterErrorInSuccessfulResponse() {
         // OpenRouter meldet manche Fehler mit HTTP 200 und einem "error"-Objekt
         AiProtocol.extractAnswer(AiProvider.OPENROUTER, """{"error":{"message":"Provider returned error","code":502}}""")
+    }
+
+    @Test
+    fun parseFoodFromAiAnswer() {
+        val answer = """
+            Hier das Ergebnis:
+            {"name":"Schoko-Müsli","brand":"Beispiel","quantity":"500 g","servingGrams":"40 g","barcode":"4000-0000-00002",
+             "per100":{"kcal":null,"kj":"1757","protein":9,"carbs":62,"sugar":"24,0","fat":14,"saturatedFat":5.5,
+                       "monounsaturatedFat":null,"fiber":7.1,"salt":"<0,1"},
+             "ingredients":"Hafer, Zucker, Milchpulver","allergens":["Gluten","Milch","Milch"],"traces":[],
+             "additives":["E322 Lecithine"],"labels":"Vegetarisch","nutriScore":"D","nova":4}
+        """.trimIndent()
+        val d = AiClient(okhttp3.OkHttpClient()).parseFood(answer)
+        val f = d.food
+        assertEquals("Schoko-Müsli", f.name)
+        assertEquals("custom", f.source)
+        assertEquals("4000000000002", f.barcode)
+        assertEquals(420.0, f.kcal100, 0.5)
+        assertEquals(40.0, f.servingGrams!!, 0.01)
+        assertEquals(24.0, f.extra100!!.sugar!!, 0.01)
+        assertEquals(0.1, f.extra100!!.salt!!, 0.001)
+        assertNull(f.extra100!!.monounsaturatedFat)
+        assertEquals("d", f.nutriScore)
+        assertEquals(4, f.nova)
+        assertTrue(d.novaEstimated)
+        assertEquals(listOf("Gluten", "Milch"), d.allergens)
+        assertEquals(listOf("Vegetarisch"), d.labels)
+        assertEquals("500 g", d.quantity)
+    }
+
+    @Test
+    fun parseFoodErrors() {
+        val ai = AiClient(okhttp3.OkHttpClient())
+        val noTable = runCatching { ai.parseFood("""{"name":"Etwas","per100":{}}""") }.exceptionOrNull()
+        assertTrue(noTable is IOException && noTable.message!!.contains("Nährwert"))
+        val error = runCatching { ai.parseFood("""{"error":"Kein Lebensmittel zu sehen"}""") }.exceptionOrNull()
+        assertEquals("Kein Lebensmittel zu sehen", error?.message)
     }
 }

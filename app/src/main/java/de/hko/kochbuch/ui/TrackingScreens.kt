@@ -727,13 +727,13 @@ fun FoodsScreen(container: AppContainer, onBack: () -> Unit) {
     }
 
     if (creating || editing != null) {
+        val hasAiKey by container.settings.hasAiKey.collectAsState(initial = false)
         FoodEditorDialog(
             initial = editing,
+            tracking = container.tracking,
+            hasAiKey = hasAiKey,
             onDismiss = { creating = false; editing = null },
-            onSave = { food ->
-                creating = false; editing = null
-                scope.launchSafe { container.tracking.saveFood(food) }
-            },
+            onSaved = { creating = false; editing = null },
         )
     }
     confirmDelete?.let { f ->

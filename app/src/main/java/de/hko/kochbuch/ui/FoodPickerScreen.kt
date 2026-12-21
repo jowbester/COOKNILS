@@ -88,6 +88,7 @@ fun FoodPickerScreen(
     onRecipe: suspend (RecipeEntity, Nutrition, Double, Long) -> Unit = { _, _, _, _ -> },
 ) {
     val tracking = container.tracking
+    val hasAiKey by container.settings.hasAiKey.collectAsState(initial = false)
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var query by rememberSaveable { mutableStateOf(config.initialQuery) }
@@ -373,7 +374,7 @@ fun FoodPickerScreen(
         AlertDialog(
             onDismissRequest = { notFound = null },
             title = { Text("Produkt nicht gefunden") },
-            text = { Text("Barcode $code ist weder bei dir noch bei Open Food Facts bekannt. Selbst anlegen?") },
+            text = { Text("Barcode $code ist weder bei dir noch bei Open Food Facts bekannt. Selbst anlegen – von Hand oder mit KI aus Fotos der Verpackung?") },
             confirmButton = {
                 TextButton(onClick = { notFound = null; editor = Pair(null, code) }) { Text("Anlegen") }
             },
@@ -384,15 +385,14 @@ fun FoodPickerScreen(
     editor?.let { (initial, barcode) ->
         FoodEditorDialog(
             initial = initial,
+            tracking = tracking,
+            hasAiKey = hasAiKey,
             barcode = barcode,
             initialName = if (barcode == null) query.trim() else "",
             onDismiss = { editor = null },
-            onSave = { food ->
+            onSaved = { food ->
                 editor = null
-                scope.launchSafe {
-                    val id = tracking.saveFood(food)
-                    chosen = food.copy(id = id)
-                }
+                chosen = food
             },
         )
     }
